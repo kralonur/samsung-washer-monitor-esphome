@@ -108,8 +108,8 @@ Both inputs are receive-only and require 5 V to 3.3 V level shifting.
 flowchart TD
     uart["3.3 V UARTs"] -->|Optional| extra["GPIO2 RX"]
     uart -->|Required| primary["GPIO1 RX"]
-    extra --> capture["Raw capture"]
-    primary --> capture
+    extra -->|Raw bytes| capture["Raw capture"]
+    primary -->|Raw bytes| capture
     primary -->|Valid frames| sensors["Sensors"]
     capture --->|When enabled| logs["Network log"]
 ```
