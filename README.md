@@ -15,10 +15,10 @@ but you cannot start, stop or change a wash remotely.
 Match `model` to the **control-panel board number**, not the ESP or the
 washer's appearance. Read [Safety](#safety) before opening the appliance.
 
-| Panel | Tested washer | YAML |
-| --- | --- | --- |
-| [DC92-01950B](#connector-pinout-dc92-01950b) | WW11BGA046 | [Wi-Fi](firmware/washer.yaml) or [Thread](firmware/washer-thread.yaml) |
-| [DC92-02395A](#dc92-02395a-wiring) | WF45R6100AP/US | [Wi-Fi](firmware/washer-dc92-02395a.yaml) |
+| Panel (tested washer) | Example YAML |
+| --- | --- |
+| [DC92-01950B](#connector-pinout-dc92-01950b) (WW11BGA046) | [Wi-Fi](firmware/washer.yaml) or [Thread](firmware/washer-thread.yaml) |
+| [DC92-02395A](#dc92-02395a-wiring) (WF45R6100AP/US) | [Wi-Fi](firmware/washer-dc92-02395a.yaml) |
 
 ### Hardware tested
 
@@ -111,7 +111,7 @@ flowchart TD
     extra --> capture["Raw capture"]
     primary --> capture
     primary -->|Valid frames| sensors["Sensors"]
-    capture -->|When enabled| logs["Network log"]
+    capture --->|When enabled| logs["Network log"]
 ```
 
 By default the component checks the link every two seconds. If the last
