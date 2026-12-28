@@ -1,14 +1,23 @@
 # Samsung Washer Monitor for ESPHome
 
-See your Samsung washer's program, displayed time and cycle status in Home
-Assistant. An ESP32 listens to the serial link (UART) between the panel and
-main board. It works locally without a Samsung account or changes to the
-washer firmware.
+Monitor your Samsung washer in Home Assistant. An ESP32 listens to the
+serial link (UART) between the panel and main board. It works locally
+without a Samsung account or changes to the washer firmware.
 
-**Receive-only.** You can get a [wash-finished notification](#android-notifications),
-but you cannot start, stop or change a wash remotely.
+**Receive-only.** You cannot start, stop or change a wash remotely.
 
 [Example readings](#what-you-get) · [Safety](#safety) · [Setup](#setup) · [Check the connection](#check-the-connection)
+
+## Main features
+
+- **Live panel readings:** See the program, displayed time and selected
+  temperature, spin and rinse settings.
+- **Cycle status:** Detect when a wash is running, paused or complete.
+  If the panel signals are inconclusive, the status is `Unknown`.
+- **[Android notifications](#android-notifications):** Track estimated progress
+  in one notification. Only `Completed` triggers the finish alert.
+- **Connectivity:** Connect over Wi-Fi or [Thread](#thread-instead-of-wi-fi).
+  Thread requires a compatible radio and a border router.
 
 ## Choose a configuration
 
