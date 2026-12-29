@@ -142,8 +142,9 @@ These are **panel indications**, not measurements of water temperature,
 drum speed, door security or wash stages.
 
 - **DC92-01950B** also reports Option, Panel on, Bubble Soak and Easy Iron.
-- **DC92-02395A** adds soil selection, child lock, Steam, Pre Soak, delay
-  and alarm. See the [indicator and byte mappings](#dc92-02395a-readings).
+- **DC92-02395A** adds cycle stage (`Wash`, `Rinse`, `Spin`), soil selection,
+  add garment, Self Clean reminder, child lock, Steam, Pre Soak, delay and
+  alarm. See the [indicator and byte mappings](#dc92-02395a-readings).
 
 ### Why cycle status can be unknown
 
@@ -154,10 +155,12 @@ A lit panel with a program selected does not mean a wash has started.
   indicator blinks. The monitor can miss Start if it boots mid-cycle. Pause
   and completion have their own events. A blank panel must persist for two
   seconds before the monitor reports `Off`.
-- **DC92-02395A:** The first change in the status light indicates `Running`.
-  After that, two seconds without a change mean `Paused`. Before the
-  first blink, a steady light means `Unknown`. Distinct blank frames signal
-  `Completed` and `Off` immediately.
+- **DC92-02395A:** Three consecutive blink edges on the status light within
+  two seconds indicate `Running` (preventing a single power-on LED transition
+  from pulsing `Running` → `Paused`). After that, two seconds without a change
+  mean `Paused`. `End` (or `0` at cycle end) and blank `0x23`/`0x33` frames
+  after reaching `<= 2` minutes remaining report `Completed`, while powering
+  off from idle or cancelling mid-cycle reports `Off`.
 
 Natural finishes appear in recorded data. Cancellations, errors and other
 programs need more testing.
@@ -392,14 +395,17 @@ Byte numbers count from 0 at the `5A` header.
 
 | Entity | Values | Source |
 | --- | --- | --- |
-| Cycle status | `Running` while the status light blinks; `Paused` when it holds still for two seconds after a blink; `Unknown` before the first blink (such as while choosing a cycle); `Completed` / `Off` on a blank panel with byte 29 `0x23` / `0x03` | Byte 7 bit 6, byte 29 |
+| Cycle status | `Running` after three status-light blink edges; `Paused` when it holds still for two seconds; `Unknown` before the first blink; `Completed` on `End` / `0` or blank byte 29 `0x23`/`0x33` at `<= 2` min remaining; `Off` on blank byte 29 `0x03`/`0x13` (or idle/cancel `0x23`/`0x33` chime) | Byte 7 bit 6, bytes 11/13/15, byte 29 |
+| Cycle stage | `Wash`, `Rinse`, `Spin` (preview combinations with `>>` while idle; `None` when off/completed) | Bit 7 of bytes 13, 15, 17 |
 | Program indicator | `Normal`, `Heavy Duty`, `Whites`, `Bedding`, `Sanitize`, `Rinse & Spin`, `Perm Press`, `Delicates`, `Quick Wash`, `Self Clean`. The lit light blinks while running; a dark frame keeps the previous program | Bits 6–7 of bytes 6, 8, 10, 12, 14 |
 | Temp. selection | `Cold`, `2`, `3`, `4`, `Hot` (one to five lights, cold to hot); `No indicator` when all are dark | Bit 0 of bytes 12, 10, 8, 6, 4 |
 | Rinse selection | Light count `0` to `5` | Byte 3, low 5 bits |
 | Spin selection | `0`, `No Spin`, `2`, `3`, `4`, `High` | Byte 5, low 5 bits |
 | Soil selection | `0`, `Light`, `2`, `3`, `4`, `Heavy` | Byte 7, low 5 bits |
-| Displayed time | `H:MM`, or Delay End as `1h` to `24h`; same text as the other board | Bytes 11, 13, 15 (segments a–g in bits 0–6; a blank leading digit is zero) |
+| Displayed time | `H:MM`, Delay End `1h` to `24h`, or `End` | Bytes 11, 13, 15 (segments a–g in bits 0–6; a blank leading digit is zero) |
+| Add garment indicator | On when set (lit early in wash while items can still be added) | Byte 17 bit 0 |
 | Door lock indicator | On when set | Byte 17 bit 1 |
+| Self Clean indicator | On when set (periodic drum-clean reminder icon) | Byte 17 bit 2 |
 | Child lock indicator | On when set | Byte 17 bit 3 |
 | Steam indicator | On when set | Byte 5 bit 6 |
 | Pre Soak indicator | On when set | Byte 3 bit 5 |

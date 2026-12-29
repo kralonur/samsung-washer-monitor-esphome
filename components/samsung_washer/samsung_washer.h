@@ -43,6 +43,7 @@ class SamsungWasherComponent final : public PollingComponent, public uart::UARTD
   void set_raw_capture_switch(switch_::Switch *sw) { this->raw_capture_switch_ = sw; }
 
   SUB_TEXT_SENSOR(cycle_status)
+  SUB_TEXT_SENSOR(cycle_stage)
   SUB_TEXT_SENSOR(program_indicator)
   SUB_TEXT_SENSOR(temperature_selection)
   SUB_TEXT_SENSOR(spin_selection)
@@ -56,6 +57,8 @@ class SamsungWasherComponent final : public PollingComponent, public uart::UARTD
   SUB_BINARY_SENSOR(bubble_indicator)
   SUB_BINARY_SENSOR(iron_indicator)
   SUB_BINARY_SENSOR(lock_indicator)
+  SUB_BINARY_SENSOR(add_garment_indicator)
+  SUB_BINARY_SENSOR(self_clean_indicator)
   SUB_BINARY_SENSOR(child_lock_indicator)
   SUB_BINARY_SENSOR(steam_indicator)
   SUB_BINARY_SENSOR(pre_soak_indicator)
@@ -83,6 +86,7 @@ class SamsungWasherComponent final : public PollingComponent, public uart::UARTD
   bool blank_pending_{false};
   bool panel_on_known_{false};
   bool panel_on_state_{false};
+  const char *last_stage_{"None"};
 
   std::vector<uint8_t> primary_raw_buf_{};
   std::vector<uint8_t> secondary_raw_buf_{};

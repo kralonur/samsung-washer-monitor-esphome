@@ -1,7 +1,6 @@
 # Samsung WF45R6100AP/US with the DC92-02395A control board.
 # For the DC92-01950B board (WW11BGA046), use washer.yaml instead.
-# Pin 1 frames are 33 bytes. Cycle status, temperature, rinse, spin, soil, displayed time, the door lock, child lock, steam, Pre Soak, delay, alarm and the program are decoded.
-# The other lamp indicators are not.
+# Pin 1 frames are 33 bytes. Cycle status, cycle stage, temperature, rinse, spin, soil, displayed time, add garment, the door lock, Self Clean reminder, child lock, steam, Pre Soak, delay, alarm and the program are decoded.
 substitutions:
   cn803_pin2_rx_pin: GPIO2
   cn803_pin1_rx_pin: GPIO1
@@ -50,6 +49,8 @@ samsung_washer:
   secondary_uart_id: cn803_pin2_uart
   cycle_status:
     name: Cycle status
+  cycle_stage:
+    name: Cycle stage
   program_indicator:
     name: Program indicator
   temperature_selection:
@@ -62,8 +63,12 @@ samsung_washer:
     name: Soil selection
   displayed_time:
     name: Displayed time
+  add_garment_indicator:
+    name: Add garment indicator
   door_lock_indicator:
     name: Door lock indicator
+  self_clean_indicator:
+    name: Self Clean indicator
   child_lock_indicator:
     name: Child lock indicator
   steam_indicator:

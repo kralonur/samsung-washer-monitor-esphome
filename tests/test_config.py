@@ -133,7 +133,10 @@ class ConfigTest(unittest.TestCase):
             "  uart_id: primary\n", "  model: DC92-02395A\n  uart_id: primary\n"
         )
         for config, key, model in (
+            (BASE, "cycle_stage", "DC92-01950B"),
             (BASE, "soil_selection", "DC92-01950B"),
+            (BASE, "add_garment_indicator", "DC92-01950B"),
+            (BASE, "self_clean_indicator", "DC92-01950B"),
             (BASE, "alarm", "DC92-01950B"),
             (new_board, "option", "DC92-02395A"),
             (new_board, "panel_on", "DC92-02395A"),
