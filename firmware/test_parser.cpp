@@ -239,7 +239,7 @@ int main(int argc, char **argv) {
   dc92_cycle.feed(true, false, 0x23, 42, false, false, 17001 + WasherDc9202395aCycleStatus::kSteadyMs * 3);
   assert(std::string(dc92_cycle.status()) == "Unknown"); // A steady light is not Paused before a new blink.
 
-  // Explicit "End" glyph completes immediately even if remaining time jumped down from > 2 minutes.
+  // Explicit "End" glyph completes immediately even if Sensor Dry jumped down from > 2 minutes.
   dc92_cycle.feed(false, false, 0x23, 15, false, false, 25000);
   dc92_cycle.feed(true, false, 0x23, 15, false, false, 25500);
   dc92_cycle.feed(false, false, 0x23, 15, false, false, 26000);
@@ -418,8 +418,32 @@ int main(int argc, char **argv) {
   assert(dc92_frames == 21);
   assert(old_frames == 0); // A 32-byte parser must not accept these frames.
 
+  // DC92-02392H (WF45T6000AW) & DC92-02401A (DVE45T6000W) helpers and stage decoding.
+  assert(std::string(washer_dc92_02392h_program(0x80, 0, 0, 0, 0)) == "Activewear");
+  assert(std::string(washer_dc92_02392h_program(0, 0, 0, 0, 0x80)) == "Normal");
+  assert(std::string(washer_dc92_02401a_program(0, 0, 0, 0, 0x80)) == "Normal");
+  assert(std::string(washer_dc92_02401a_program(0, 0, 0, 0x80, 0)) == "Heavy Duty");
+  assert(std::string(washer_dc92_02401a_program(0, 0, 0x80, 0, 0)) == "Bedding");
+  assert(std::string(washer_dc92_02401a_program(0, 0x80, 0, 0, 0)) == "Activewear");
+  assert(std::string(washer_dc92_02401a_program(0x80, 0, 0, 0, 0)) == "Sanitize");
+  assert(std::string(washer_dc92_02401a_program(0x40, 0, 0, 0, 0)) == "Delicates");
+  assert(std::string(washer_dc92_02401a_program(0, 0x40, 0, 0, 0)) == "Perm Press");
+  assert(std::string(washer_dc92_02401a_program(0, 0, 0x40, 0, 0)) == "Quick Dry");
+  assert(std::string(washer_dc92_02401a_program(0, 0, 0, 0x40, 0)) == "Time Dry");
+  assert(std::string(washer_dc92_02401a_program(0, 0, 0, 0, 0x40)) == "Air Fluff");
+  assert(washer_dc92_02401a_program(0, 0, 0, 0, 0) == nullptr);
+  assert(std::string(washer_dc92_02401a_dryness_text(0)) == "No indicator");
+  assert(std::string(washer_dc92_02401a_dryness_text(1)) == "Less");
+  assert(std::string(washer_dc92_02401a_dryness_text(5)) == "More");
+  assert(std::string(washer_dc92_02401a_temperature_text(0)) == "No indicator");
+  assert(std::string(washer_dc92_02401a_temperature_text(1)) == "Low");
+  assert(std::string(washer_dc92_02401a_temperature_text(5)) == "High");
+  assert(std::string(washer_dc92_02401a_time_text(0)) == "No indicator");
+  assert(std::string(washer_dc92_02401a_time_text(1)) == "20 min");
+  assert(std::string(washer_dc92_02401a_time_text(5)) == "60 min");
   assert(washer_dc92_02395a_is_end_display(0x79, 0x54, 0x5e));
   assert(!washer_dc92_02395a_is_end_display(0x00, 0x66, 0x5b));
+
   const auto zero_done_frame = decode_hex("5AA5C00000000000000000000000003F00020000000000FF00000000002300BE14");
   assert(washer_dc92_02395a_is_zero_done(zero_done_frame.data()));
   auto two_programs_zero = zero_done_frame;
@@ -440,6 +464,18 @@ int main(int argc, char **argv) {
   assert(std::string(washer_dc92_02395a_stage(spin_dark.data(), "Running", "Spin")) == "Spin");
   assert(std::string(washer_dc92_02395a_stage(spin_dark.data(), "Running", "None")) == "None");
   assert(std::string(washer_dc92_02395a_stage(completed.data(), "Completed", "Spin")) == "None");
+
+  const auto dryer_normal = decode_hex("5AA5C01E000000400100010001E680DB00010000000000FF0000000000230091EF");
+  const auto dryer_air_fluff = decode_hex("5AA5C0000010004000000000005B40BF00000000000000FF00000000002300B6E9");
+  auto dryer_blink_off = dryer_normal;
+  dryer_blink_off[7] &= ~0x40;
+  dryer_blink_off[13] &= ~0x80; // Drying blinked off while Cooling stays solid on Blink 1.
+  assert(std::string(washer_dc92_02401a_stage(dryer_normal.data(), "Unknown", "None")) == "Drying >> Cooling");
+  assert(std::string(washer_dc92_02401a_stage(dryer_blink_off.data(), "Unknown", "Drying >> Cooling")) ==
+         "Drying >> Cooling");
+  assert(std::string(washer_dc92_02401a_stage(dryer_air_fluff.data(), "Unknown", "None")) == "Cooling");
+  assert(std::string(washer_dc92_02401a_stage(dryer_normal.data(), "Running", "Drying >> Cooling")) == "Drying");
+  assert(std::string(washer_dc92_02401a_stage(dryer_air_fluff.data(), "Running", "Drying")) == "Cooling");
 
   std::cout << found << " frames validated\n";
 }

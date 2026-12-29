@@ -24,16 +24,20 @@ without a Samsung account or changes to the washer firmware.
 Match `model` to the **control-panel board number**, not the ESP or the
 washer's appearance. Read [Safety](#safety) before opening the appliance.
 
-| Panel (tested washer) | Example YAML |
+| Panel (tested appliance) | Example YAML |
 | --- | --- |
-| [DC92-01950B](#connector-pinout-dc92-01950b) (WW11BGA046) | [Wi-Fi](firmware/washer.yaml) or [Thread](firmware/washer-thread.yaml) |
-| [DC92-02395A](#dc92-02395a-wiring) (WF45R6100AP/US) | [Wi-Fi](firmware/washer-dc92-02395a.yaml) |
+| [DC92-01950B](#connector-pinout-dc92-01950b) (WW11BGA046 washer) | [Wi-Fi](firmware/washer.yaml) or [Thread](firmware/washer-thread.yaml) |
+| [DC92-02395A](#dc92-02395a-wiring) (WF45R6100AP/US washer) | [Wi-Fi](firmware/washer-dc92-02395a.yaml) |
+| [DC92-02392H](#dc92-02395a-wiring) (WF45T6000AW washer) | [Wi-Fi](firmware/washer-dc92-02392h.yaml) |
+| [DC92-02401A](#dc92-02395a-wiring) (DVE45T6000W dryer) | [Wi-Fi](firmware/dryer-dc92-02401a.yaml) |
 
 ### Hardware tested
 
 I tested DC92-01950B with an ESP32-C6 SuperMini. [@eyal0](https://github.com/eyal0)
 [added and tested DC92-02395A](https://github.com/kralonur/samsung-washer-monitor-esphome/pull/4)
-on the WF45R6100AP/US.
+on the WF45R6100AP/US. [@marcelbarbulescu](https://github.com/marcelbarbulescu)
+added and tested DC92-02392H (WF45T6000AW washer) and DC92-02401A (DVE45T6000W
+dryer) using Seeed Studio XIAO ESP32-C6 boards with BSS138 level shifters.
 
 Each board has been tested on **one washer**. The [parts catalog](https://www.sos-parts.com/display-card-original-control-unit-samsung-dc92-01950b-133080.html)
 lists 80 regional variants for DC92-01950B. On another washer, verify the
@@ -65,7 +69,7 @@ does not cover this modification.
 Start with the ESP on its own, disconnected from the washer. Use
 [ESPHome Device Builder](https://esphome.io/install/getting-started/)
 ([installation guide](https://esphome.io/install/)). The examples target
-`esp32-c6-devkitc-1` with ESP-IDF. All three YAML files validate with
+`esp32-c6-devkitc-1` with ESP-IDF. All example YAML files validate with
 ESPHome 2026.10.2 and 2026.12.1.
 
 1. Copy **one** [example YAML](#choose-a-configuration) into your Device
@@ -142,9 +146,14 @@ These are **panel indications**, not measurements of water temperature,
 drum speed, door security or wash stages.
 
 - **DC92-01950B** also reports Option, Panel on, Bubble Soak and Easy Iron.
-- **DC92-02395A** adds cycle stage (`Wash`, `Rinse`, `Spin`), soil selection,
-  add garment, Self Clean reminder, child lock, Steam, Pre Soak, delay and
-  alarm. See the [indicator and byte mappings](#dc92-02395a-readings).
+- **DC92-02395A / DC92-02392H** add cycle stage (`Wash`, `Rinse`, `Spin`),
+  soil selection, add garment, Self Clean reminder, child lock, Pre Soak, delay
+  and alarm (plus Steam on DC92-02395A; `Activewear` replaces `Sanitize` on
+  DC92-02392H).
+- **DC92-02401A** (dryer) reports cycle status, cycle stage (`Drying`,
+  `Cooling`, `Wrinkle Prevent`), dryer programs, dryness, temperature, time,
+  Wrinkle Prevent, Eco Dry, Damp Alert, Sensor Dry, filter check, child lock
+  and alarm. See the [indicator and byte mappings](#dc92-02395a-readings).
 
 ### Why cycle status can be unknown
 
@@ -155,7 +164,7 @@ A lit panel with a program selected does not mean a wash has started.
   indicator blinks. The monitor can miss Start if it boots mid-cycle. Pause
   and completion have their own events. A blank panel must persist for two
   seconds before the monitor reports `Off`.
-- **DC92-02395A:** Three consecutive blink edges on the status light within
+- **DC92-02395A / DC92-02392H / DC92-02401A:** Three consecutive blink edges on the status light within
   two seconds indicate `Running` (preventing a single power-on LED transition
   from pulsing `Running` → `Paused`). After that, two seconds without a change
   mean `Paused`. `End` (or `0` at cycle end) and blank `0x23`/`0x33` frames
@@ -308,7 +317,7 @@ This is my prototype, not a recommended permanent mounting method or a qualified
 
 ## DC92-02395A wiring
 
-Reported by [@eyal0](https://github.com/eyal0) in [#3](https://github.com/kralonur/samsung-washer-monitor-esphome/issues/3) for his WF45R6100AP/US; not verified by me. The board is shown on [page 36 of the WF45R6100AP/US service manual](https://www.manualslib.com/manual/3313659/Samsung-Wf45r6100ap-Us.html?page=36#manual).
+Reported by [@eyal0](https://github.com/eyal0) in [#3](https://github.com/kralonur/samsung-washer-monitor-esphome/issues/3) for his WF45R6100AP/US; **DC92-02392H** (WF45T6000AW washer) and **DC92-02401A** (DVE45T6000W dryer) share the exact same bare display PCB (`WM_PBA_A_PJT_DSP Rev 1.5`), connector pinout (`CN6` pin 1 = 5 V, pin 5 = GND; `CN3` pin 4 = readings RX, pin 3 = secondary RX) and 33-byte `38400 8N1` frame format. The board is shown on [page 36 of the WF45R6100AP/US service manual](https://www.manualslib.com/manual/3313659/Samsung-Wf45r6100ap-Us.html?page=36#manual).
 
 > [!WARNING]
 > [Unplug the washer first](#safety). Keep USB disconnected. Use a 5 V to
@@ -353,8 +362,9 @@ example. On a different ESP board, review the target, framework, logger
 and available RX pins. The examples use the ESP32-C6 USB Serial/JTAG logger.
 
 1. Set `model` to the panel board. `DC92-01950B` is the default (32-byte
-   readings). `DC92-02395A` uses 33 bytes. The spelling `dc92_02395a` also
-   works. ESPHome rejects entities the selected board cannot supply.
+   readings). `DC92-02395A`, `DC92-02392H` and `DC92-02401A` use 33 bytes at
+   38400 baud (underscore spellings such as `dc92_02395a` also work). ESPHome
+   rejects entities the selected board cannot supply.
 2. Assign `uart_id` to the readings UART (`cn803_pin1_uart`). For a single
    input, remove `secondary_uart_id` and the entire `cn803_pin2_uart` block.
    Each UART needs a distinct ID and a single reader. Do not enable UART
@@ -396,21 +406,21 @@ Byte numbers count from 0 at the `5A` header.
 | Entity | Values | Source |
 | --- | --- | --- |
 | Cycle status | `Running` after three status-light blink edges; `Paused` when it holds still for two seconds; `Unknown` before the first blink; `Completed` on `End` / `0` or blank byte 29 `0x23`/`0x33` at `<= 2` min remaining; `Off` on blank byte 29 `0x03`/`0x13` (or idle/cancel `0x23`/`0x33` chime) | Byte 7 bit 6, bytes 11/13/15, byte 29 |
-| Cycle stage | `Wash`, `Rinse`, `Spin` (preview combinations with `>>` while idle; `None` when off/completed) | Bit 7 of bytes 13, 15, 17 |
-| Program indicator | `Normal`, `Heavy Duty`, `Whites`, `Bedding`, `Sanitize`, `Rinse & Spin`, `Perm Press`, `Delicates`, `Quick Wash`, `Self Clean`. The lit light blinks while running; a dark frame keeps the previous program | Bits 6–7 of bytes 6, 8, 10, 12, 14 |
-| Temp. selection | `Cold`, `2`, `3`, `4`, `Hot` (one to five lights, cold to hot); `No indicator` when all are dark | Bit 0 of bytes 12, 10, 8, 6, 4 |
-| Rinse selection | Light count `0` to `5` | Byte 3, low 5 bits |
-| Spin selection | `0`, `No Spin`, `2`, `3`, `4`, `High` | Byte 5, low 5 bits |
-| Soil selection | `0`, `Light`, `2`, `3`, `4`, `Heavy` | Byte 7, low 5 bits |
+| Cycle stage | Washers: `Wash`, `Rinse`, `Spin` (preview combinations with `>>` while idle); Dryer (`DC92-02401A`): `Drying`, `Cooling`, `Wrinkle Prevent` (`Drying >> Cooling` while idle); `None` when off/completed | Bit 7 of bytes 13, 15, 17 |
+| Program indicator | `DC92-02395A`: `Normal`, `Heavy Duty`, `Whites`, `Bedding`, `Sanitize`, `Rinse & Spin`, `Perm Press`, `Delicates`, `Quick Wash`, `Self Clean`. `DC92-02392H`: `Activewear` replaces `Sanitize`. `DC92-02401A`: `Normal`, `Heavy Duty`, `Bedding`, `Activewear`, `Sanitize`, `Delicates`, `Perm Press`, `Quick Dry`, `Time Dry`, `Air Fluff` | Bits 6–7 of bytes 6, 8, 10, 12, 14 |
+| Temp. / Dryness selection | Washers `temperature_selection`: `Cold`, `2`, `3`, `4`, `Hot`; Dryer `dryness_selection`: `Less`, `2`, `3`, `4`, `More` (`No indicator` when dark) | Bit 0 of bytes 12, 10, 8, 6, 4 |
+| Rinse / Dryer Temp. selection | Washers `rinse_selection`: `0` to `5`; Dryer `temperature_selection`: `No indicator`, `Low`, `2`, `3`, `4`, `High` | Byte 3, low 5 bits |
+| Spin / Dryer Time selection | Washers `spin_selection`: `0`, `No Spin`, `2`, `3`, `4`, `High`; Dryer `time_selection`: `No indicator`, `20 min` to `60 min` | Byte 5, low 5 bits |
+| Soil / Wrinkle Prevent | Washers `soil_selection`: `0`, `Light`, `2`, `3`, `4`, `Heavy`; Dryer `wrinkle_prevent_indicator`: On when non-zero | Byte 7, low 5 bits |
 | Displayed time | `H:MM`, Delay End `1h` to `24h`, or `End` | Bytes 11, 13, 15 (segments a–g in bits 0–6; a blank leading digit is zero) |
-| Add garment indicator | On when set (lit early in wash while items can still be added) | Byte 17 bit 0 |
-| Door lock indicator | On when set | Byte 17 bit 1 |
-| Self Clean indicator | On when set (periodic drum-clean reminder icon) | Byte 17 bit 2 |
-| Child lock indicator | On when set | Byte 17 bit 3 |
-| Steam indicator | On when set | Byte 5 bit 6 |
-| Pre Soak indicator | On when set | Byte 3 bit 5 |
-| Delay indicator | On when set | Byte 3 bit 6 |
-| Alarm | On when the sound-off LED is dark | Byte 7 bit 5 clear |
+| Add garment / Sensor Dry indicator | Washers `add_garment_indicator` / `DC92-02401A` `sensor_dry_indicator`: On when set | Byte 17 bit 0 |
+| Door lock / Filter check indicator | Washers `door_lock_indicator` / `DC92-02401A` `filter_check_indicator`: On when set | Byte 17 bit 1 |
+| Self Clean / Dryer Child lock | Washers `self_clean_indicator` / `DC92-02401A` `child_lock_indicator`: On when set | Byte 17 bit 2 |
+| Washer Child lock / Dryer Alarm | Washers `child_lock_indicator` (on when set) / `DC92-02401A` `alarm` (on when clear) | Byte 17 bit 3 |
+| Steam / Damp Alert indicator | `DC92-02395A` `steam_indicator` / `DC92-02401A` `damp_alert_indicator`: On when set | Byte 5 bit 6 |
+| Pre Soak / Eco Dry indicator | Washers `pre_soak_indicator` / `DC92-02401A` `eco_dry_indicator`: On when set | Byte 3 bit 5 |
+| Delay indicator | Washers only: On when set | Byte 3 bit 6 |
+| Alarm | On when sound-off LED is dark (`DC92-02395A`: byte 7 bit 5; `DC92-02392H` dedicated Alarm Off button: byte 5 bit 6; `DC92-02401A`: byte 17 bit 3) | Model-specific sound-off bit clear |
 
 Rinse, spin and soil bars fill from bit 4 downward; a pattern that is not a solid bar is `Unknown`. Option, panel-on, Bubble Soak and Easy Iron are not decoded.
 

@@ -112,7 +112,7 @@ void SamsungWasherComponent::handle_primary_frame_(const std::vector<uint8_t> &p
     this->reset_tracking_();
   this->last_primary_ms_ = now;
   this->has_primary_frame_ = true;
-  if (this->model_ == WasherModel::DC92_02395A) {
+  if (this->model_ != WasherModel::DC92_01950B) {
     this->handle_dc92_02395a_frame_(p);
     return;
   }
@@ -238,28 +238,89 @@ void SamsungWasherComponent::handle_dc92_02395a_frame_(const std::vector<uint8_t
   const int minutes = washer_dc92_02395a_time_minutes(p[11], p[13], p[15]);
   const bool end_glyph = washer_dc92_02395a_is_end_display(p[11], p[13], p[15]);
   const bool zero_done = washer_dc92_02395a_is_zero_done(p.data());
+  const bool wp_anim =
+      this->model_ == WasherModel::DC92_02401A && washer_dc92_02401a_is_wrinkle_prevent_display(p.data());
+  const bool wp_hold = this->model_ == WasherModel::DC92_02401A &&
+                       std::string_view(this->dc92_02395a_cycle_tracker_.status()) == "Completed" &&
+                       washer_dc92_02401a_is_wrinkle_prevent_active(p.data());
+  const bool wp_done = wp_anim || wp_hold;
 
   this->dc92_02395a_cycle_tracker_.feed(p[7] & 0x40, washer_dc92_02395a_panel_blank(p.data()), p[29], minutes,
-                                        end_glyph, zero_done, millis(),
+                                        end_glyph, zero_done || wp_done, millis(),
                                         washer_dc92_02395a_is_power_off_blank(p.data()));
   const char *status = this->dc92_02395a_cycle_tracker_.status();
   publish_text(this->cycle_status_text_sensor_, status);
 
-  const char *stage = washer_dc92_02395a_stage(p.data(), status, this->last_stage_);
+  const char *stage = this->model_ == WasherModel::DC92_02401A
+                          ? washer_dc92_02401a_stage(p.data(), status, this->last_stage_)
+                          : washer_dc92_02395a_stage(p.data(), status, this->last_stage_);
   this->last_stage_ = stage;
   publish_text(this->cycle_stage_text_sensor_, stage);
 
   // A dark program light is the blink while running, so it leaves the current program in place.
-  const char *program = washer_dc92_02395a_program(p[6], p[8], p[10], p[12], p[14]);
+  const char *program = nullptr;
+  if (this->model_ == WasherModel::DC92_02401A) {
+    program = washer_dc92_02401a_program(p[6], p[8], p[10], p[12], p[14]);
+  } else if (this->model_ == WasherModel::DC92_02392H) {
+    program = washer_dc92_02392h_program(p[6], p[8], p[10], p[12], p[14]);
+  } else {
+    program = washer_dc92_02395a_program(p[6], p[8], p[10], p[12], p[14]);
+  }
   if (program != nullptr)
     publish_text(this->program_indicator_text_sensor_, program);
-  const int temperature = washer_dc92_02395a_temperature(p[4], p[6], p[8], p[10], p[12]);
-  publish_text(this->temperature_selection_text_sensor_, washer_dc92_02395a_temperature_text(temperature));
-  publish_text(this->rinse_selection_text_sensor_,
-               washer_dc92_02395a_bar_text(washer_dc92_02395a_bar_level(p[3])));
-  publish_text(this->spin_selection_text_sensor_,
-               washer_dc92_02395a_spin_text(washer_dc92_02395a_bar_level(p[5])));
-  publish_text(this->soil_selection_text_sensor_, washer_dc92_02395a_soil_text(washer_dc92_02395a_bar_level(p[7])));
+
+  const int col1 = washer_dc92_02395a_temperature(p[4], p[6], p[8], p[10], p[12]);
+  const int col2 = washer_dc92_02395a_bar_level(p[3]);
+  const int col3 = washer_dc92_02395a_bar_level(p[5]);
+  const int col4 = washer_dc92_02395a_bar_level(p[7]);
+  if (this->model_ == WasherModel::DC92_02401A) {
+    publish_text(this->dryness_selection_text_sensor_, washer_dc92_02401a_dryness_text(col1));
+    publish_text(this->temperature_selection_text_sensor_, washer_dc92_02401a_temperature_text(col2));
+    publish_text(this->time_selection_text_sensor_, washer_dc92_02401a_time_text(col3));
+    if (this->wrinkle_prevent_indicator_binary_sensor_ != nullptr)
+      this->wrinkle_prevent_indicator_binary_sensor_->publish_state((p[7] & 0x1f) != 0);
+    if (this->eco_dry_indicator_binary_sensor_ != nullptr)
+      this->eco_dry_indicator_binary_sensor_->publish_state(p[3] & 0x20);
+    if (this->damp_alert_indicator_binary_sensor_ != nullptr)
+      this->damp_alert_indicator_binary_sensor_->publish_state(p[5] & 0x40);
+    // Byte 17 dryer icons (left to right): bit 0 = sensor dry, bit 1 = filter check, bit 2 = child lock, bit 3 = sound off.
+    if (this->sensor_dry_indicator_binary_sensor_ != nullptr)
+      this->sensor_dry_indicator_binary_sensor_->publish_state(p[17] & 0x01);
+    if (this->filter_check_indicator_binary_sensor_ != nullptr)
+      this->filter_check_indicator_binary_sensor_->publish_state(p[17] & 0x02);
+    if (this->child_lock_indicator_binary_sensor_ != nullptr)
+      this->child_lock_indicator_binary_sensor_->publish_state(p[17] & 0x04);
+    if (this->alarm_binary_sensor_ != nullptr)
+      this->alarm_binary_sensor_->publish_state((p[17] & 0x08) == 0);
+  } else {
+    publish_text(this->temperature_selection_text_sensor_, washer_dc92_02395a_temperature_text(col1));
+    publish_text(this->rinse_selection_text_sensor_, washer_dc92_02395a_bar_text(col2));
+    publish_text(this->spin_selection_text_sensor_, washer_dc92_02395a_spin_text(col3));
+    publish_text(this->soil_selection_text_sensor_, washer_dc92_02395a_soil_text(col4));
+    // Byte 17 washer icons (left to right): bit 0 = add garment, bit 1 = door lock, bit 2 = self clean reminder, bit 3 = child lock.
+    if (this->add_garment_indicator_binary_sensor_ != nullptr)
+      this->add_garment_indicator_binary_sensor_->publish_state(p[17] & 0x01);
+    if (this->lock_indicator_binary_sensor_ != nullptr)
+      this->lock_indicator_binary_sensor_->publish_state(p[17] & 0x02);
+    if (this->self_clean_indicator_binary_sensor_ != nullptr)
+      this->self_clean_indicator_binary_sensor_->publish_state(p[17] & 0x04);
+    if (this->child_lock_indicator_binary_sensor_ != nullptr)
+      this->child_lock_indicator_binary_sensor_->publish_state(p[17] & 0x08);
+    if (this->pre_soak_indicator_binary_sensor_ != nullptr)
+      this->pre_soak_indicator_binary_sensor_->publish_state(p[3] & 0x20);
+    if (this->delay_indicator_binary_sensor_ != nullptr)
+      this->delay_indicator_binary_sensor_->publish_state(p[3] & 0x40);
+    if (this->model_ == WasherModel::DC92_02392H) {
+      // DC92-02392H (WF45T6000AW) uses byte 5 bit 6 for the Alarm Off LED (no Steam button).
+      if (this->alarm_binary_sensor_ != nullptr)
+        this->alarm_binary_sensor_->publish_state((p[5] & 0x40) == 0);
+    } else {
+      if (this->steam_indicator_binary_sensor_ != nullptr)
+        this->steam_indicator_binary_sensor_->publish_state(p[5] & 0x40);
+      if (this->alarm_binary_sensor_ != nullptr)
+        this->alarm_binary_sensor_->publish_state((p[7] & 0x20) == 0);
+    }
+  }
 
   char display[32];
   if (end_glyph)
@@ -271,33 +332,18 @@ void SamsungWasherComponent::handle_dc92_02395a_frame_(const std::vector<uint8_t
   else
     snprintf(display, sizeof(display), "Unknown / non-time display");
   publish_text(this->displayed_time_text_sensor_, display);
-
-  // Byte 17 icons (left to right): bit 0 = add garment, bit 1 = door lock, bit 2 = self clean reminder, bit 3 = child lock.
-  if (this->add_garment_indicator_binary_sensor_ != nullptr)
-    this->add_garment_indicator_binary_sensor_->publish_state(p[17] & 0x01);
-  if (this->lock_indicator_binary_sensor_ != nullptr)
-    this->lock_indicator_binary_sensor_->publish_state(p[17] & 0x02);
-  if (this->self_clean_indicator_binary_sensor_ != nullptr)
-    this->self_clean_indicator_binary_sensor_->publish_state(p[17] & 0x04);
-  if (this->child_lock_indicator_binary_sensor_ != nullptr)
-    this->child_lock_indicator_binary_sensor_->publish_state(p[17] & 0x08);
-  // Bit 6 of byte 5 is the steam light. The low 5 bits of that byte remain the spin bar.
-  if (this->steam_indicator_binary_sensor_ != nullptr)
-    this->steam_indicator_binary_sensor_->publish_state(p[5] & 0x40);
-  // Bit 5 of byte 3 is the Pre Soak light. The low 5 bits of that byte remain the rinse bar.
-  if (this->pre_soak_indicator_binary_sensor_ != nullptr)
-    this->pre_soak_indicator_binary_sensor_->publish_state(p[3] & 0x20);
-  // Bit 6 of byte 3 is the delay light.
-  if (this->delay_indicator_binary_sensor_ != nullptr)
-    this->delay_indicator_binary_sensor_->publish_state(p[3] & 0x40);
-  // Bit 5 of byte 7 is the sound-off LED. The alarm sounds when that LED is dark.
-  if (this->alarm_binary_sensor_ != nullptr)
-    this->alarm_binary_sensor_->publish_state((p[7] & 0x20) == 0);
 }
 
 void SamsungWasherComponent::dump_config() {
   ESP_LOGCONFIG(TAG, "Samsung Washer Monitor:");
-  ESP_LOGCONFIG(TAG, "  Model: %s", this->model_ == WasherModel::DC92_02395A ? "DC92-02395A" : "DC92-01950B");
+  const char *model_str = "DC92-01950B";
+  switch (this->model_) {
+    case WasherModel::DC92_01950B: model_str = "DC92-01950B"; break;
+    case WasherModel::DC92_02395A: model_str = "DC92-02395A"; break;
+    case WasherModel::DC92_02392H: model_str = "DC92-02392H"; break;
+    case WasherModel::DC92_02401A: model_str = "DC92-02401A"; break;
+  }
+  ESP_LOGCONFIG(TAG, "  Model: %s", model_str);
   LOG_TEXT_SENSOR("  ", "Cycle Status", this->cycle_status_text_sensor_);
   LOG_TEXT_SENSOR("  ", "Cycle Stage", this->cycle_stage_text_sensor_);
   LOG_TEXT_SENSOR("  ", "Program Indicator", this->program_indicator_text_sensor_);
@@ -305,6 +351,8 @@ void SamsungWasherComponent::dump_config() {
   LOG_TEXT_SENSOR("  ", "Spin Selection", this->spin_selection_text_sensor_);
   LOG_TEXT_SENSOR("  ", "Rinse Selection", this->rinse_selection_text_sensor_);
   LOG_TEXT_SENSOR("  ", "Soil Selection", this->soil_selection_text_sensor_);
+  LOG_TEXT_SENSOR("  ", "Dryness Selection", this->dryness_selection_text_sensor_);
+  LOG_TEXT_SENSOR("  ", "Time Selection", this->time_selection_text_sensor_);
   LOG_TEXT_SENSOR("  ", "Displayed Time", this->displayed_time_text_sensor_);
   LOG_TEXT_SENSOR("  ", "Option", this->option_selection_text_sensor_);
   LOG_BINARY_SENSOR("  ", "Panel On", this->panel_on_binary_sensor_);
@@ -314,10 +362,15 @@ void SamsungWasherComponent::dump_config() {
   LOG_BINARY_SENSOR("  ", "Door Lock Indicator", this->lock_indicator_binary_sensor_);
   LOG_BINARY_SENSOR("  ", "Add Garment Indicator", this->add_garment_indicator_binary_sensor_);
   LOG_BINARY_SENSOR("  ", "Self Clean Indicator", this->self_clean_indicator_binary_sensor_);
+  LOG_BINARY_SENSOR("  ", "Sensor Dry Indicator", this->sensor_dry_indicator_binary_sensor_);
   LOG_BINARY_SENSOR("  ", "Child Lock Indicator", this->child_lock_indicator_binary_sensor_);
   LOG_BINARY_SENSOR("  ", "Steam Indicator", this->steam_indicator_binary_sensor_);
   LOG_BINARY_SENSOR("  ", "Pre Soak Indicator", this->pre_soak_indicator_binary_sensor_);
   LOG_BINARY_SENSOR("  ", "Delay Indicator", this->delay_indicator_binary_sensor_);
+  LOG_BINARY_SENSOR("  ", "Filter Check Indicator", this->filter_check_indicator_binary_sensor_);
+  LOG_BINARY_SENSOR("  ", "Wrinkle Prevent Indicator", this->wrinkle_prevent_indicator_binary_sensor_);
+  LOG_BINARY_SENSOR("  ", "Eco Dry Indicator", this->eco_dry_indicator_binary_sensor_);
+  LOG_BINARY_SENSOR("  ", "Damp Alert Indicator", this->damp_alert_indicator_binary_sensor_);
   LOG_BINARY_SENSOR("  ", "Alarm", this->alarm_binary_sensor_);
   LOG_SWITCH("  ", "UART Raw Capture", this->raw_capture_switch_);
 }

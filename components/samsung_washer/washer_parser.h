@@ -93,13 +93,13 @@ class WasherCycleStatus {
   const char *state_ = "Unknown";
 };
 
-// DC92-02395A has no cycle event byte. Bit 6 of byte 7 blinks while running and
-// holds steady while idle or paused. Requiring 3 consecutive blink edges within
-// kSteadyMs prevents single power-on / power-off LED transitions from pulsing
-// Running -> Paused. On blank frames, byte 29 (masked with 0x2f so 0x13/0x33
-// behave like 0x03/0x23) is 0x03 for Off and 0x23 during either cycle completion
-// or the 2-second power-off chime; completion is only reported when a running
-// cycle reached <= 2 minutes remaining or showed End / 0.
+// DC92-02395A / DC92-02392H / DC92-02401A have no cycle event byte. Bit 6 of byte 7
+// blinks while running and holds steady while idle or paused. Requiring 3 consecutive
+// blink edges within kSteadyMs prevents single power-on / power-off LED transitions
+// from pulsing Running -> Paused. On blank frames, byte 29 (masked with 0x2f so
+// 0x13/0x33 behave like 0x03/0x23) is 0x03 for Off and 0x23 during either cycle
+// completion or the 2-second power-off chime; completion is only reported when a
+// running cycle reached <= 2 minutes remaining or showed End / 0 / Wrinkle Prevent.
 class WasherDc9202395aCycleStatus {
  public:
   static constexpr uint32_t kSteadyMs = 2000;
@@ -319,6 +319,34 @@ inline const char *washer_dc92_02395a_program(uint8_t b6, uint8_t b8, uint8_t b1
   return found;
 }
 
+// DC92-02392H (WF45T6000AW) replaces Sanitize on byte 6 bit 7 with Activewear.
+inline const char *washer_dc92_02392h_program(uint8_t b6, uint8_t b8, uint8_t b10, uint8_t b12, uint8_t b14) {
+  const char *program = washer_dc92_02395a_program(b6, b8, b10, b12, b14);
+  if (program != nullptr && std::string_view(program) == "Sanitize") return "Activewear";
+  return program;
+}
+
+// DC92-02401A (DVE45T6000W dryer) shares the same 10 dial LED positions around WM_PBA_A_PJT_DSP.
+inline const char *washer_dc92_02401a_program(uint8_t b6, uint8_t b8, uint8_t b10, uint8_t b12, uint8_t b14) {
+  const struct {
+    uint8_t value;
+    uint8_t mask;
+    const char *name;
+  } programs[] = {
+      {b14, 0x80, "Normal"},      {b12, 0x80, "Heavy Duty"}, {b10, 0x80, "Bedding"},
+      {b8, 0x80, "Activewear"},   {b6, 0x80, "Sanitize"},    {b6, 0x40, "Delicates"},
+      {b8, 0x40, "Perm Press"},   {b10, 0x40, "Quick Dry"},  {b12, 0x40, "Time Dry"},
+      {b14, 0x40, "Air Fluff"},
+  };
+  const char *found = nullptr;
+  for (const auto &program : programs) {
+    if ((program.value & program.mask) == 0) continue;
+    if (found != nullptr) return nullptr;
+    found = program.name;
+  }
+  return found;
+}
+
 inline const char *washer_dc92_02395a_temperature_text(int level) {
   switch (level) {
     case 0: return "No indicator";
@@ -327,6 +355,42 @@ inline const char *washer_dc92_02395a_temperature_text(int level) {
     case 3: return "3";
     case 4: return "4";
     case 5: return "Hot";
+    default: return "Unknown";
+  }
+}
+
+inline const char *washer_dc92_02401a_dryness_text(int level) {
+  switch (level) {
+    case 0: return "No indicator";
+    case 1: return "Less";
+    case 2: return "2";
+    case 3: return "3";
+    case 4: return "4";
+    case 5: return "More";
+    default: return "Unknown";
+  }
+}
+
+inline const char *washer_dc92_02401a_temperature_text(int level) {
+  switch (level) {
+    case 0: return "No indicator";
+    case 1: return "Low";
+    case 2: return "2";
+    case 3: return "3";
+    case 4: return "4";
+    case 5: return "High";
+    default: return "Unknown";
+  }
+}
+
+inline const char *washer_dc92_02401a_time_text(int level) {
+  switch (level) {
+    case 0: return "No indicator";
+    case 1: return "20 min";
+    case 2: return "30 min";
+    case 3: return "40 min";
+    case 4: return "50 min";
+    case 5: return "60 min";
     default: return "Unknown";
   }
 }
@@ -401,7 +465,27 @@ inline bool washer_stage_has_value(const char *stage) {
   return !sv.empty() && sv != "None";
 }
 
-// Washer stage LEDs (DC92-02395A): byte 13 bit 7 = Wash >>, byte 15 bit 7 = Rinse >>, byte 17 bit 7 = Spin.
+// DC92-02401A Dryer Wrinkle Prevent post-cycle state: Wrinkle Prevent LED on (byte 7 low 5 bits),
+// status blink bit off, Drying/Cooling stage icons off, and program + Dryness/Temp/Time bars all dark.
+inline bool washer_dc92_02401a_is_wrinkle_prevent_active(const uint8_t *p) {
+  if ((p[7] & 0x1f) == 0 || (p[7] & 0x40) != 0 || (p[13] & 0x80) != 0 || (p[15] & 0x80) != 0) return false;
+  if ((p[3] & 0x1f) != 0 || (p[5] & 0x1f) != 0) return false;
+  if (washer_dc92_02395a_temperature(p[4], p[6], p[8], p[10], p[12]) != 0) return false;
+  if (washer_dc92_02401a_program(p[6], p[8], p[10], p[12], p[14]) != nullptr) return false;
+  return true;
+}
+
+// Animated non-time rectangle chase shown on the 3 digits during post-cycle Wrinkle Prevent tumbling.
+inline bool washer_dc92_02401a_is_wrinkle_prevent_display(const uint8_t *p) {
+  if (!washer_dc92_02401a_is_wrinkle_prevent_active(p)) return false;
+  if (((p[11] | p[13] | p[15]) & 0x7f) == 0) return false;
+  if (washer_dc92_02395a_is_end_display(p[11], p[13], p[15])) return false;
+  if (washer_dc92_02395a_time_minutes(p[11], p[13], p[15]) >= 0) return false;
+  if (washer_dc92_02395a_delay_hours(p[11], p[13], p[15]) >= 0) return false;
+  return true;
+}
+
+// Washer stage LEDs (WM_PBA_A_PJT_DSP): byte 13 bit 7 = Wash >>, byte 15 bit 7 = Rinse >>, byte 17 bit 7 = Spin.
 inline const char *washer_dc92_02395a_stage(const uint8_t *p, const char *cycle_status, const char *prev_stage) {
   const bool active = cycle_status != nullptr &&
                       (std::string_view(cycle_status) == "Running" || std::string_view(cycle_status) == "Paused");
@@ -440,4 +524,39 @@ inline const char *washer_dc92_02395a_stage(const uint8_t *p, const char *cycle_
   if (rinse) return "Wash";
   if (spin) return "Rinse";
   return "None";
+}
+
+// Dryer stage LEDs (DC92-02401A): byte 13 bit 7 = Drying >>, byte 15 bit 7 = Cooling.
+inline const char *washer_dc92_02401a_stage(const uint8_t *p, const char *cycle_status, const char *prev_stage) {
+  const bool completed = cycle_status != nullptr && std::string_view(cycle_status) == "Completed";
+  if (washer_dc92_02401a_is_wrinkle_prevent_display(p) ||
+      (completed && washer_dc92_02401a_is_wrinkle_prevent_active(p))) {
+    return "Wrinkle Prevent";
+  }
+  if (cycle_status != nullptr && (std::string_view(cycle_status) == "Off" || completed)) {
+    return "None";
+  }
+  const bool active = cycle_status != nullptr &&
+                      (std::string_view(cycle_status) == "Running" || std::string_view(cycle_status) == "Paused");
+  const bool drying = (p[13] & 0x80) != 0;
+  const bool cooling = (p[15] & 0x80) != 0;
+  if (!active) {
+    if ((p[7] & 0x40) == 0 && washer_stage_has_value(prev_stage)) return prev_stage;
+    if (drying && cooling) return "Drying >> Cooling";
+    if (drying) return "Drying";
+    if (cooling) return "Cooling";
+    return "None";
+  }
+  if ((p[7] & 0x40) != 0) {
+    if (drying) return "Drying";
+    if (cooling) return "Cooling";
+    return "None";
+  }
+  // Dark half of blink while Running: hold active single stage (normalizing any prior preview string).
+  if (prev_stage != nullptr) {
+    std::string_view sv(prev_stage);
+    if (sv.rfind("Drying", 0) == 0) return "Drying";
+    if (sv.rfind("Cooling", 0) == 0) return "Cooling";
+  }
+  return cooling ? "Drying" : "Cooling";
 }

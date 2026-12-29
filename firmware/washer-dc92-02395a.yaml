@@ -1,5 +1,7 @@
 # Samsung WF45R6100AP/US with the DC92-02395A control board.
 # For the DC92-01950B board (WW11BGA046), use washer.yaml instead.
+# For the DC92-02392H board (WF45T6000AW), use washer-dc92-02392h.yaml instead.
+# For the DC92-02401A dryer board (DVE45T6000W), use dryer-dc92-02401a.yaml instead.
 # Pin 1 frames are 33 bytes. Cycle status, cycle stage, temperature, rinse, spin, soil, displayed time, add garment, the door lock, Self Clean reminder, child lock, steam, Pre Soak, delay, alarm and the program are decoded.
 substitutions:
   cn803_pin2_rx_pin: GPIO2

@@ -28,6 +28,8 @@ WasherModel = samsung_washer_ns.enum("WasherModel", is_class=True)
 MODELS = {
     "DC92-01950B": WasherModel.DC92_01950B,
     "DC92-02395A": WasherModel.DC92_02395A,
+    "DC92-02392H": WasherModel.DC92_02392H,
+    "DC92-02401A": WasherModel.DC92_02401A,
 }
 
 CONF_SECONDARY_UART_ID = "secondary_uart_id"
@@ -39,6 +41,8 @@ CONF_TEMPERATURE_SELECTION = "temperature_selection"
 CONF_SPIN_SELECTION = "spin_selection"
 CONF_RINSE_SELECTION = "rinse_selection"
 CONF_SOIL_SELECTION = "soil_selection"
+CONF_DRYNESS_SELECTION = "dryness_selection"
+CONF_TIME_SELECTION = "time_selection"
 CONF_DISPLAYED_TIME = "displayed_time"
 CONF_OPTION = "option"
 CONF_MODEL = "model"
@@ -50,10 +54,15 @@ CONF_EASY_IRON_INDICATOR = "easy_iron_indicator"
 CONF_DOOR_LOCK_INDICATOR = "door_lock_indicator"
 CONF_ADD_GARMENT_INDICATOR = "add_garment_indicator"
 CONF_SELF_CLEAN_INDICATOR = "self_clean_indicator"
+CONF_SENSOR_DRY_INDICATOR = "sensor_dry_indicator"
 CONF_CHILD_LOCK_INDICATOR = "child_lock_indicator"
 CONF_STEAM_INDICATOR = "steam_indicator"
 CONF_PRE_SOAK_INDICATOR = "pre_soak_indicator"
 CONF_DELAY_INDICATOR = "delay_indicator"
+CONF_FILTER_CHECK_INDICATOR = "filter_check_indicator"
+CONF_WRINKLE_PREVENT_INDICATOR = "wrinkle_prevent_indicator"
+CONF_ECO_DRY_INDICATOR = "eco_dry_indicator"
+CONF_DAMP_ALERT_INDICATOR = "damp_alert_indicator"
 CONF_ALARM = "alarm"
 
 CONF_UART_RAW_CAPTURE = "uart_raw_capture"
@@ -62,24 +71,69 @@ CONF_UART_RAW_CAPTURE = "uart_raw_capture"
 MODEL_BAUD_RATES = {
     "DC92-01950B": 9600,
     "DC92-02395A": 38400,
+    "DC92-02392H": 38400,
+    "DC92-02401A": 38400,
 }
 MODEL_UNSUPPORTED = {
     "DC92-01950B": (
         CONF_CYCLE_STAGE,
         CONF_SOIL_SELECTION,
+        CONF_DRYNESS_SELECTION,
+        CONF_TIME_SELECTION,
         CONF_ADD_GARMENT_INDICATOR,
         CONF_SELF_CLEAN_INDICATOR,
+        CONF_SENSOR_DRY_INDICATOR,
         CONF_CHILD_LOCK_INDICATOR,
         CONF_STEAM_INDICATOR,
         CONF_PRE_SOAK_INDICATOR,
         CONF_DELAY_INDICATOR,
+        CONF_FILTER_CHECK_INDICATOR,
+        CONF_WRINKLE_PREVENT_INDICATOR,
+        CONF_ECO_DRY_INDICATOR,
+        CONF_DAMP_ALERT_INDICATOR,
         CONF_ALARM,
     ),
     "DC92-02395A": (
+        CONF_DRYNESS_SELECTION,
+        CONF_TIME_SELECTION,
         CONF_OPTION,
         CONF_PANEL_ON,
         CONF_BUBBLE_SOAK_INDICATOR,
         CONF_EASY_IRON_INDICATOR,
+        CONF_SENSOR_DRY_INDICATOR,
+        CONF_FILTER_CHECK_INDICATOR,
+        CONF_WRINKLE_PREVENT_INDICATOR,
+        CONF_ECO_DRY_INDICATOR,
+        CONF_DAMP_ALERT_INDICATOR,
+    ),
+    "DC92-02392H": (
+        CONF_DRYNESS_SELECTION,
+        CONF_TIME_SELECTION,
+        CONF_OPTION,
+        CONF_PANEL_ON,
+        CONF_BUBBLE_SOAK_INDICATOR,
+        CONF_EASY_IRON_INDICATOR,
+        CONF_SENSOR_DRY_INDICATOR,
+        CONF_STEAM_INDICATOR,
+        CONF_FILTER_CHECK_INDICATOR,
+        CONF_WRINKLE_PREVENT_INDICATOR,
+        CONF_ECO_DRY_INDICATOR,
+        CONF_DAMP_ALERT_INDICATOR,
+    ),
+    "DC92-02401A": (
+        CONF_SPIN_SELECTION,
+        CONF_RINSE_SELECTION,
+        CONF_SOIL_SELECTION,
+        CONF_OPTION,
+        CONF_PANEL_ON,
+        CONF_BUBBLE_SOAK_INDICATOR,
+        CONF_EASY_IRON_INDICATOR,
+        CONF_DOOR_LOCK_INDICATOR,
+        CONF_ADD_GARMENT_INDICATOR,
+        CONF_SELF_CLEAN_INDICATOR,
+        CONF_STEAM_INDICATOR,
+        CONF_PRE_SOAK_INDICATOR,
+        CONF_DELAY_INDICATOR,
     ),
 }
 
@@ -91,6 +145,8 @@ TEXT_SENSORS = (
     (CONF_SPIN_SELECTION, "set_spin_selection_text_sensor"),
     (CONF_RINSE_SELECTION, "set_rinse_selection_text_sensor"),
     (CONF_SOIL_SELECTION, "set_soil_selection_text_sensor"),
+    (CONF_DRYNESS_SELECTION, "set_dryness_selection_text_sensor"),
+    (CONF_TIME_SELECTION, "set_time_selection_text_sensor"),
     (CONF_DISPLAYED_TIME, "set_displayed_time_text_sensor"),
     (CONF_OPTION, "set_option_selection_text_sensor"),
 )
@@ -103,10 +159,15 @@ BINARY_SENSORS = (
     (CONF_DOOR_LOCK_INDICATOR, "set_lock_indicator_binary_sensor"),
     (CONF_ADD_GARMENT_INDICATOR, "set_add_garment_indicator_binary_sensor"),
     (CONF_SELF_CLEAN_INDICATOR, "set_self_clean_indicator_binary_sensor"),
+    (CONF_SENSOR_DRY_INDICATOR, "set_sensor_dry_indicator_binary_sensor"),
     (CONF_CHILD_LOCK_INDICATOR, "set_child_lock_indicator_binary_sensor"),
     (CONF_STEAM_INDICATOR, "set_steam_indicator_binary_sensor"),
     (CONF_PRE_SOAK_INDICATOR, "set_pre_soak_indicator_binary_sensor"),
     (CONF_DELAY_INDICATOR, "set_delay_indicator_binary_sensor"),
+    (CONF_FILTER_CHECK_INDICATOR, "set_filter_check_indicator_binary_sensor"),
+    (CONF_WRINKLE_PREVENT_INDICATOR, "set_wrinkle_prevent_indicator_binary_sensor"),
+    (CONF_ECO_DRY_INDICATOR, "set_eco_dry_indicator_binary_sensor"),
+    (CONF_DAMP_ALERT_INDICATOR, "set_damp_alert_indicator_binary_sensor"),
     (CONF_ALARM, "set_alarm_binary_sensor"),
 )
 
@@ -148,6 +209,12 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_SOIL_SELECTION): text_sensor.text_sensor_schema(
                 icon="mdi:tshirt-crew-outline"
             ),
+            cv.Optional(CONF_DRYNESS_SELECTION): text_sensor.text_sensor_schema(
+                icon="mdi:water-percent"
+            ),
+            cv.Optional(CONF_TIME_SELECTION): text_sensor.text_sensor_schema(
+                icon="mdi:timer-outline"
+            ),
             cv.Optional(CONF_DISPLAYED_TIME): text_sensor.text_sensor_schema(
                 icon="mdi:timer-outline"
             ),
@@ -177,6 +244,9 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_SELF_CLEAN_INDICATOR): binary_sensor.binary_sensor_schema(
                 icon="mdi:shimmer"
             ),
+            cv.Optional(CONF_SENSOR_DRY_INDICATOR): binary_sensor.binary_sensor_schema(
+                icon="mdi:water-outline"
+            ),
             cv.Optional(CONF_CHILD_LOCK_INDICATOR): binary_sensor.binary_sensor_schema(
                 icon="mdi:account-lock"
             ),
@@ -188,6 +258,18 @@ CONFIG_SCHEMA = cv.All(
             ),
             cv.Optional(CONF_DELAY_INDICATOR): binary_sensor.binary_sensor_schema(
                 icon="mdi:clock-start"
+            ),
+            cv.Optional(
+                CONF_FILTER_CHECK_INDICATOR
+            ): binary_sensor.binary_sensor_schema(icon="mdi:air-filter"),
+            cv.Optional(
+                CONF_WRINKLE_PREVENT_INDICATOR
+            ): binary_sensor.binary_sensor_schema(icon="mdi:hanger"),
+            cv.Optional(CONF_ECO_DRY_INDICATOR): binary_sensor.binary_sensor_schema(
+                icon="mdi:leaf"
+            ),
+            cv.Optional(CONF_DAMP_ALERT_INDICATOR): binary_sensor.binary_sensor_schema(
+                icon="mdi:water-alert-outline"
             ),
             cv.Optional(CONF_ALARM): binary_sensor.binary_sensor_schema(
                 icon="mdi:volume-high"
