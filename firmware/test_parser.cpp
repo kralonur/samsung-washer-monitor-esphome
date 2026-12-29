@@ -139,6 +139,19 @@ int main(int argc, char **argv) {
   dc92_cycle.feed(false, true, 0x03, -1, false, false, 6000);
   assert(std::string(dc92_cycle.status()) == "Off");
 
+  // Three edges stretched across >= kSteadyMs (500 -> 2000 -> 3500 = 3000 ms span) must stay Unknown.
+  WasherDc9202395aCycleStatus slow_edges;
+  slow_edges.feed(true, false, 0x23, 20, false, false, 0);
+  assert(std::string(slow_edges.status()) == "Unknown");
+  slow_edges.feed(false, false, 0x23, 20, false, false, 500);
+  assert(std::string(slow_edges.status()) == "Unknown");
+  slow_edges.feed(true, false, 0x23, 20, false, false, 2000);
+  assert(std::string(slow_edges.status()) == "Unknown");
+  slow_edges.feed(false, false, 0x23, 20, false, false, 3500);
+  assert(std::string(slow_edges.status()) == "Unknown");
+  slow_edges.feed(false, false, 0x23, 20, false, false, 5500);
+  assert(std::string(slow_edges.status()) == "Unknown");
+
   // Starting a cycle requires 3 consecutive blink edges within kSteadyMs.
   dc92_cycle.feed(true, false, 0x33, 20, false, false, 7000);
   assert(std::string(dc92_cycle.status()) == "Unknown");
@@ -155,7 +168,17 @@ int main(int argc, char **argv) {
   dc92_cycle.feed(true, false, 0x33, 20, false, false, 9000 + WasherDc9202395aCycleStatus::kSteadyMs);
   assert(std::string(dc92_cycle.status()) == "Paused");
 
-  // Resuming from Paused also requires 3 blink edges so a single power-off edge cannot bounce through Running.
+  // Resuming from Paused also enforces the full 2-second window across all 3 edges.
+  WasherDc9202395aCycleStatus slow_resume = dc92_cycle;
+  slow_resume.feed(false, false, 0x33, 19, false, false, 11500);
+  assert(std::string(slow_resume.status()) == "Paused");
+  slow_resume.feed(true, false, 0x33, 19, false, false, 13000);
+  assert(std::string(slow_resume.status()) == "Paused");
+  slow_resume.feed(false, false, 0x33, 19, false, false, 14500);
+  assert(std::string(slow_resume.status()) == "Paused");
+  slow_resume.feed(false, false, 0x33, 19, false, false, 16500);
+  assert(std::string(slow_resume.status()) == "Paused");
+
   dc92_cycle.feed(false, false, 0x33, 19, false, false, 12000);
   assert(std::string(dc92_cycle.status()) == "Paused");
   dc92_cycle.feed(true, false, 0x33, 19, false, false, 12500);
@@ -166,6 +189,17 @@ int main(int argc, char **argv) {
   // Cancelling mid-cycle (> 2 min left, no End/0 glyph) reports Off rather than Completed.
   dc92_cycle.feed(false, true, 0x33, -1, false, false, 14000);
   assert(std::string(dc92_cycle.status()) == "Off");
+
+  // Fresh tracker after a restart or UART timeout still recovers Completed from end_done (single-zero frame).
+  WasherDc9202395aCycleStatus recovered;
+  recovered.feed(true, false, 0x23, 1, false, false, 0);
+  assert(std::string(recovered.status()) == "Unknown");
+  recovered.feed(false, false, 0x23, 0, false, true, 100);
+  assert(std::string(recovered.status()) == "Completed");
+  recovered.feed(false, true, 0x23, -1, false, false, 200);
+  assert(std::string(recovered.status()) == "Completed");
+  recovered.feed(false, true, 0x03, -1, false, false, 2200);
+  assert(std::string(recovered.status()) == "Off");
 
   // Natural finish reaching <= 2 minutes before blank 0x23/0x33 reports Completed.
   dc92_cycle.feed(true, false, 0x23, 2, false, false, 15000);

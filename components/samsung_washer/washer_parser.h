@@ -126,7 +126,7 @@ class WasherDc9202395aCycleStatus {
       last_running_minutes_ = -1;
       return;
     }
-    if (end_glyph || (end_done && (running_ || completed_))) {
+    if (end_glyph || end_done) {
       state_ = "Completed";
       completed_ = true;
       running_ = false;
@@ -146,17 +146,29 @@ class WasherDc9202395aCycleStatus {
       return;
     }
     if (status_lit != lit_) {
-      if (!running_ && now - changed_ms_ >= kSteadyMs) {
-        edges_ = 0;
+      if (!running_) {
+        if (edges_ > 0 && now - changed_ms_ >= kSteadyMs) {
+          edges_ = 0;
+        }
+        if (edges_ == 0) {
+          first_edge_ms_ = now;
+          prev_edge_ms_ = now;
+          edges_ = 1;
+        } else if (edges_ == 1) {
+          prev_edge_ms_ = now;
+          edges_ = 2;
+        } else if (now - first_edge_ms_ < kSteadyMs) {
+          edges_ = 3;
+          running_ = true;
+          state_ = "Running";
+        } else {
+          first_edge_ms_ = prev_edge_ms_;
+          prev_edge_ms_ = now;
+          edges_ = 2;
+        }
       }
       lit_ = status_lit;
       changed_ms_ = now;
-      if (!running_) {
-        if (++edges_ >= kStartEdges) {
-          running_ = true;
-          state_ = "Running";
-        }
-      }
       if (running_ && minutes > 0) {
         last_running_minutes_ = minutes;
       }
@@ -183,6 +195,8 @@ class WasherDc9202395aCycleStatus {
   uint8_t edges_ = 0;
   int last_running_minutes_ = -1;
   uint32_t changed_ms_ = 0;
+  uint32_t first_edge_ms_ = 0;
+  uint32_t prev_edge_ms_ = 0;
   const char *state_ = "Unknown";
 };
 
@@ -364,9 +378,10 @@ inline bool washer_dc92_02395a_is_end_display(uint8_t b11, uint8_t b13, uint8_t 
   return d1 == 0x79 && (d2 == 0x54 || d2 == 0x37) && (d3 == 0x5e || d3 == 0x3f);
 }
 
-// DC92-02395A completion frame before blanking: single "0" on byte 15 with status, program and bars off.
+// DC92-02395A completion frame before blanking: single "0" on byte 15 with status, program, stage and bars off.
 inline bool washer_dc92_02395a_is_zero_done(const uint8_t *p) {
-  return (p[11] & 0x7f) == 0 && (p[13] & 0x7f) == 0 && (p[15] & 0x7f) == 0x3f && (p[7] & 0x40) == 0 &&
+  return (p[11] & 0x7f) == 0 && p[13] == 0 && p[15] == 0x3f && (p[7] & 0x40) == 0 && (p[17] & 0x80) == 0 &&
+         washer_dc92_02395a_temperature(p[4], p[6], p[8], p[10], p[12]) == 0 &&
          washer_dc92_02395a_program(p[6], p[8], p[10], p[12], p[14]) == nullptr && (p[3] & 0x1f) == 0 &&
          (p[5] & 0x1f) == 0 && (p[7] & 0x1f) == 0;
 }

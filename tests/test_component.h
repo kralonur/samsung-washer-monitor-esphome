@@ -417,6 +417,34 @@ inline void run() {
   delay(5100);
   wf.update();
   assert(!wf_link.state && wf_status.state == "Unknown" && wf_stage.state == "None");
+  // Recover completion after a UART timeout or reboot from the issue #3 end-of-cycle sequence.
+  feed(wf, wf_uart, door_locked_copy);
+  assert(wf_status.state == "Unknown");
+  feed(wf, wf_uart, door_locked);
+  assert(wf_status.state == "Completed" && wf_stage.state == "None");
+  feed(wf, wf_uart, door_unlocked);
+  assert(wf_status.state == "Completed" && !wf_lock.state);
+  feed(wf, wf_uart, completed);
+  assert(wf_status.state == "Completed");
+  feed(wf, wf_uart, powered_off);
+  assert(wf_status.state == "Off");
+
+  // Three edges spanning > 2 seconds must not enter Running or pulse Paused.
+  feed(wf, wf_uart, spin_lit);
+  assert(wf_status.state == "Unknown");
+  delay(500);
+  feed(wf, wf_uart, spin_dark);
+  assert(wf_status.state == "Unknown");
+  delay(1500);
+  feed(wf, wf_uart, spin_lit);
+  assert(wf_status.state == "Unknown");
+  delay(1500);
+  feed(wf, wf_uart, spin_dark);
+  assert(wf_status.state == "Unknown");
+  delay(2000);
+  feed(wf, wf_uart, spin_dark);
+  assert(wf_status.state == "Unknown");
+
   feed(wf, wf_uart, temperature_1);
   assert(wf_status.state == "Unknown");
 
