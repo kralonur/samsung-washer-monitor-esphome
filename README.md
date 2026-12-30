@@ -406,12 +406,12 @@ Byte numbers count from 0 at the `5A` header.
 | Entity | Values | Source |
 | --- | --- | --- |
 | Cycle status | `Running` after three status-light blink edges; `Paused` when it holds still for two seconds; `Unknown` before the first blink; `Completed` on `End` / `0` or blank byte 29 `0x23`/`0x33` at `<= 2` min remaining; `Off` on blank byte 29 `0x03`/`0x13` (or idle/cancel `0x23`/`0x33` chime) | Byte 7 bit 6, bytes 11/13/15, byte 29 |
-| Cycle stage | Washers: `Wash`, `Rinse`, `Spin` (preview combinations with `>>` while idle); Dryer (`DC92-02401A`): `Drying`, `Cooling`, `Wrinkle Prevent` (`Drying >> Cooling` while idle); `None` when off/completed | Bit 7 of bytes 13, 15, 17 |
+| Cycle stage | Washers: `Wash`, `Rinse`, `Spin` (preview combinations with `>>` while idle); Dryer (`DC92-02401A`): `Drying`, `Cooling`, `Wrinkle Prevent` (`Drying >> Cooling` while idle); `None` when off/completed | Bit 7 of bytes 13, 15, 17 (plus byte 7 `0x10` blink on `0` display for `Wrinkle Prevent`) |
 | Program indicator | `DC92-02395A`: `Normal`, `Heavy Duty`, `Whites`, `Bedding`, `Sanitize`, `Rinse & Spin`, `Perm Press`, `Delicates`, `Quick Wash`, `Self Clean`. `DC92-02392H`: `Activewear` replaces `Sanitize`. `DC92-02401A`: `Normal`, `Heavy Duty`, `Bedding`, `Activewear`, `Sanitize`, `Delicates`, `Perm Press`, `Quick Dry`, `Time Dry`, `Air Fluff` | Bits 6–7 of bytes 6, 8, 10, 12, 14 |
 | Temp. / Dryness selection | Washers `temperature_selection`: `Cold`, `2`, `3`, `4`, `Hot`; Dryer `dryness_selection`: `Less`, `2`, `3`, `4`, `More` (`No indicator` when dark) | Bit 0 of bytes 12, 10, 8, 6, 4 |
 | Rinse / Dryer Temp. selection | Washers `rinse_selection`: `0` to `5`; Dryer `temperature_selection`: `No indicator`, `Low`, `2`, `3`, `4`, `High` | Byte 3, low 5 bits |
 | Spin / Dryer Time selection | Washers `spin_selection`: `0`, `No Spin`, `2`, `3`, `4`, `High`; Dryer `time_selection`: `No indicator`, `20 min` to `60 min` | Byte 5, low 5 bits |
-| Soil / Wrinkle Prevent | Washers `soil_selection`: `0`, `Light`, `2`, `3`, `4`, `Heavy`; Dryer `wrinkle_prevent_indicator`: On when non-zero | Byte 7, low 5 bits |
+| Soil / Wrinkle Prevent | Washers `soil_selection`: `0`, `Light`, `2`, `3`, `4`, `Heavy`; Dryer `wrinkle_prevent_indicator`: On when selected or latched across the 1 Hz post-cycle blink | Byte 7, low 5 bits |
 | Displayed time | `H:MM`, Delay End `1h` to `24h`, or `End` | Bytes 11, 13, 15 (segments a–g in bits 0–6; a blank leading digit is zero) |
 | Add garment / Sensor Dry indicator | Washers `add_garment_indicator` / `DC92-02401A` `sensor_dry_indicator`: On when set | Byte 17 bit 0 |
 | Door lock / Filter check indicator | Washers `door_lock_indicator` / `DC92-02401A` `filter_check_indicator`: On when set | Byte 17 bit 1 |

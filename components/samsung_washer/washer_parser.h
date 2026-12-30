@@ -451,38 +451,29 @@ inline bool washer_dc92_02395a_is_end_display(uint8_t b11, uint8_t b13, uint8_t 
   return d1 == 0x79 && (d2 == 0x54 || d2 == 0x37) && (d3 == 0x5e || d3 == 0x3f);
 }
 
-// DC92-02395A completion frame before blanking: single "0" on byte 15 with status, program, stage and bars off.
-inline bool washer_dc92_02395a_is_zero_done(const uint8_t *p) {
+// Shared post-cycle single-"0" frame layout across WM_PBA_A_PJT_DSP boards:
+// byte 15 shows "0" (0x3f) while status, program, stage icons and level bars are all off.
+inline bool washer_dc92_02395a_is_zero_display_idle(const uint8_t *p) {
   return (p[11] & 0x7f) == 0 && p[13] == 0 && p[15] == 0x3f && (p[7] & 0x40) == 0 && (p[17] & 0x80) == 0 &&
          washer_dc92_02395a_temperature(p[4], p[6], p[8], p[10], p[12]) == 0 &&
-         ((p[6] | p[8] | p[10] | p[12] | p[14]) & 0xc0) == 0 && (p[3] & 0x1f) == 0 && (p[5] & 0x1f) == 0 &&
-         (p[7] & 0x1f) == 0;
+         ((p[6] | p[8] | p[10] | p[12] | p[14]) & 0xc0) == 0 && (p[3] & 0x1f) == 0 && (p[5] & 0x1f) == 0;
+}
+
+// DC92-02395A completion frame before blanking: single "0" on byte 15 with status, program, stage and bars off.
+inline bool washer_dc92_02395a_is_zero_done(const uint8_t *p) {
+  return washer_dc92_02395a_is_zero_display_idle(p) && (p[7] & 0x1f) == 0;
+}
+
+// DC92-02401A Dryer post-cycle Wrinkle Prevent blinks byte 7 bit 4 (0x10 for 400 ms, 0x00 for 600 ms)
+// while showing single "0" (0x3f) on byte 15 with status, program, stage icons and bars all dark.
+inline bool washer_dc92_02401a_is_wrinkle_prevent_done(const uint8_t *p) {
+  return washer_dc92_02395a_is_zero_display_idle(p) && (p[7] & 0x1f) == 0x10;
 }
 
 inline bool washer_stage_has_value(const char *stage) {
   if (stage == nullptr) return false;
   std::string_view sv(stage);
-  return !sv.empty() && sv != "None";
-}
-
-// DC92-02401A Dryer Wrinkle Prevent post-cycle state: Wrinkle Prevent LED on (byte 7 low 5 bits),
-// status blink bit off, Drying/Cooling stage icons off, and program + Dryness/Temp/Time bars all dark.
-inline bool washer_dc92_02401a_is_wrinkle_prevent_active(const uint8_t *p) {
-  if ((p[7] & 0x1f) == 0 || (p[7] & 0x40) != 0 || (p[13] & 0x80) != 0 || (p[15] & 0x80) != 0) return false;
-  if ((p[3] & 0x1f) != 0 || (p[5] & 0x1f) != 0) return false;
-  if (washer_dc92_02395a_temperature(p[4], p[6], p[8], p[10], p[12]) != 0) return false;
-  if (washer_dc92_02401a_program(p[6], p[8], p[10], p[12], p[14]) != nullptr) return false;
-  return true;
-}
-
-// Animated non-time rectangle chase shown on the 3 digits during post-cycle Wrinkle Prevent tumbling.
-inline bool washer_dc92_02401a_is_wrinkle_prevent_display(const uint8_t *p) {
-  if (!washer_dc92_02401a_is_wrinkle_prevent_active(p)) return false;
-  if (((p[11] | p[13] | p[15]) & 0x7f) == 0) return false;
-  if (washer_dc92_02395a_is_end_display(p[11], p[13], p[15])) return false;
-  if (washer_dc92_02395a_time_minutes(p[11], p[13], p[15]) >= 0) return false;
-  if (washer_dc92_02395a_delay_hours(p[11], p[13], p[15]) >= 0) return false;
-  return true;
+  return !sv.empty() && sv != "None" && sv != "Wrinkle Prevent";
 }
 
 // Washer stage LEDs (WM_PBA_A_PJT_DSP): byte 13 bit 7 = Wash >>, byte 15 bit 7 = Rinse >>, byte 17 bit 7 = Spin.
@@ -527,10 +518,10 @@ inline const char *washer_dc92_02395a_stage(const uint8_t *p, const char *cycle_
 }
 
 // Dryer stage LEDs (DC92-02401A): byte 13 bit 7 = Drying >>, byte 15 bit 7 = Cooling.
-inline const char *washer_dc92_02401a_stage(const uint8_t *p, const char *cycle_status, const char *prev_stage) {
+inline const char *washer_dc92_02401a_stage(const uint8_t *p, const char *cycle_status, const char *prev_stage,
+                                            bool wrinkle_prevent_done = false) {
   const bool completed = cycle_status != nullptr && std::string_view(cycle_status) == "Completed";
-  if (washer_dc92_02401a_is_wrinkle_prevent_display(p) ||
-      (completed && washer_dc92_02401a_is_wrinkle_prevent_active(p))) {
+  if (completed && (wrinkle_prevent_done || washer_dc92_02401a_is_wrinkle_prevent_done(p))) {
     return "Wrinkle Prevent";
   }
   if (cycle_status != nullptr && (std::string_view(cycle_status) == "Off" || completed)) {

@@ -609,19 +609,66 @@ inline void run() {
   feed(dryer, dryer_uart, sign_dc92(dr_end));
   assert(dr_display.state == "End" && dr_status.state == "Completed" && dr_stage.state == "None");
 
-  // Post-cycle Wrinkle Prevent tumbling (bars/program/stages dark, WP LED on) keeps Completed + Wrinkle Prevent,
-  // even across blank-digit frames between rectangle animation steps.
-  auto dr_wp_anim = completed;
-  dr_wp_anim[7] = 0x10;
-  dr_wp_anim[11] = 0x39;
-  dr_wp_anim[13] = 0x09;
-  dr_wp_anim[15] = 0x0f;
-  feed(dryer, dryer_uart, sign_dc92(dr_wp_anim));
-  assert(dr_status.state == "Completed" && dr_stage.state == "Wrinkle Prevent");
-  auto dr_wp_blank = completed;
-  dr_wp_blank[7] = 0x10;
-  feed(dryer, dryer_uart, sign_dc92(dr_wp_blank));
-  assert(dr_status.state == "Completed" && dr_stage.state == "Wrinkle Prevent");
+  // Start a running Drying cycle with Wrinkle Prevent enabled; a door-open error display ("dC", 0x5e / 0x39)
+  // must NOT be treated as Completed or Wrinkle Prevent.
+  auto dr_run_lit = dr_normal;
+  dr_run_lit[7] |= 0x10;
+  dr_run_lit = sign_dc92(dr_run_lit);
+  auto dr_run_dark = dr_normal;
+  dr_run_dark[7] = (dr_run_dark[7] & ~0x40) | 0x10;
+  dr_run_dark[13] &= ~0x80;
+  dr_run_dark[14] &= ~0x80;
+  dr_run_dark = sign_dc92(dr_run_dark);
+  feed(dryer, dryer_uart, dr_run_lit);
+  assert(dr_status.state == "Unknown");
+  feed(dryer, dryer_uart, dr_run_dark);
+  feed(dryer, dryer_uart, dr_run_lit);
+  feed(dryer, dryer_uart, dr_run_dark);
+  assert(dr_status.state == "Running" && dr_stage.state == "Drying" && dr_wp.state);
+  auto dr_dc_error = completed;
+  dr_dc_error[7] = 0x10;
+  dr_dc_error[13] = 0x5e; // d
+  dr_dc_error[15] = 0x39; // C
+  feed(dryer, dryer_uart, sign_dc92(dr_dc_error));
+  assert(dr_status.state == "Running" && dr_stage.state == "Drying");
+  assert(dr_display.state == "Unknown / non-time display");
+
+  // Captured post-cycle Wrinkle Prevent frames from DVE45T6000W (DC92-02401A):
+  // displays single "0" (0x3F on byte 15) while blinking byte 7 between 0x10 (400 ms) and 0x00 (600 ms).
+  const auto dr_wp_lit = wf_hex("5AA5C00000000010000000000000003F00000000000000FF000000000023000885");
+  const auto dr_wp_dark = wf_hex("5AA5C00000000000000000000000003F00000000000000FF0000000000230048D6");
+  feed(dryer, dryer_uart, dr_wp_lit);
+  assert(dr_status.state == "Completed" && dr_stage.state == "Wrinkle Prevent" && dr_wp.state);
+  assert(dr_display.state == "0:00");
+  delay(600);
+  feed(dryer, dryer_uart, dr_wp_dark);
+  assert(dr_status.state == "Completed" && dr_stage.state == "Wrinkle Prevent" && dr_wp.state);
+  delay(400);
+  feed(dryer, dryer_uart, dr_wp_lit);
+  assert(dr_status.state == "Completed" && dr_stage.state == "Wrinkle Prevent" && dr_wp.state);
+
+  // Fresh component (or recovery after UART timeout) entering mid-Wrinkle-Prevent without a prior End frame.
+  TestUART fresh_dr_uart;
+  SamsungWasherComponent fresh_dryer;
+  text_sensor::TextSensor fresh_dr_status, fresh_dr_stage;
+  binary_sensor::BinarySensor fresh_dr_wp;
+  fresh_dryer.set_uart_parent(&fresh_dr_uart);
+  fresh_dryer.set_model(WasherModel::DC92_02401A);
+  fresh_dryer.set_cycle_status_text_sensor(&fresh_dr_status);
+  fresh_dryer.set_cycle_stage_text_sensor(&fresh_dr_stage);
+  fresh_dryer.set_wrinkle_prevent_indicator_binary_sensor(&fresh_dr_wp);
+  feed(fresh_dryer, fresh_dr_uart, dr_wp_dark);
+  assert(fresh_dr_status.state == "Completed" && fresh_dr_stage.state == "None" && !fresh_dr_wp.state);
+  delay(600);
+  feed(fresh_dryer, fresh_dr_uart, dr_wp_lit);
+  assert(fresh_dr_status.state == "Completed" && fresh_dr_stage.state == "Wrinkle Prevent" && fresh_dr_wp.state);
+  delay(600);
+  feed(fresh_dryer, fresh_dr_uart, dr_wp_dark);
+  assert(fresh_dr_status.state == "Completed" && fresh_dr_stage.state == "Wrinkle Prevent" && fresh_dr_wp.state);
+  feed(fresh_dryer, fresh_dr_uart, completed);
+  assert(fresh_dr_status.state == "Completed" && fresh_dr_stage.state == "None" && !fresh_dr_wp.state);
+  feed(fresh_dryer, fresh_dr_uart, powered_off);
+  assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None");
 
   std::puts("PASS: component runtime tests");
   std::exit(0);
