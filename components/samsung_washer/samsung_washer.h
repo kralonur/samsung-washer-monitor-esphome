@@ -92,6 +92,8 @@ class SamsungWasherComponent final : public PollingComponent, public uart::UARTD
   uint32_t last_primary_ms_{0};
   uint32_t blank_since_ms_{0};
   uint32_t wrinkle_prevent_ms_{0};
+  uint32_t digits_lit_ms_{0};
+  char held_text_[4]{};
   bool has_primary_frame_{false};
   bool blank_pending_{false};
   bool panel_on_known_{false};

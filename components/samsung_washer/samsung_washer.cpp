@@ -95,6 +95,7 @@ void SamsungWasherComponent::reset_tracking_() {
   this->last_stage_ = "None";
   this->cycle_tracker_.reset();
   this->dc92_02395a_cycle_tracker_.reset();
+  this->held_text_[0] = '\0';
   if (this->panel_on_binary_sensor_ != nullptr && this->panel_on_binary_sensor_->has_state())
     this->panel_on_binary_sensor_->invalidate_state();
 }
@@ -251,8 +252,8 @@ void SamsungWasherComponent::handle_dc92_02395a_frame_(const std::vector<uint8_t
   }
 
   const bool has_door_lock = this->model_ != WasherModel::DC92_02401A;
-  this->dc92_02395a_cycle_tracker_.feed(p[7] & 0x40, washer_dc92_02395a_panel_blank(p.data(), has_door_lock), p[29],
-                                        minutes, end_glyph, zero_done || wp_lit, now,
+  const bool panel_blank = washer_dc92_02395a_panel_blank(p.data(), has_door_lock);
+  this->dc92_02395a_cycle_tracker_.feed(p[7] & 0x40, panel_blank, p[29], minutes, end_glyph, zero_done || wp_lit, now,
                                         washer_dc92_02395a_is_power_off_blank(p.data(), has_door_lock));
   const char *status = this->dc92_02395a_cycle_tracker_.status();
   publish_text(this->cycle_status_text_sensor_, status);
@@ -314,6 +315,21 @@ void SamsungWasherComponent::handle_dc92_02395a_frame_(const std::vector<uint8_t
     }
   }
 
+  // Non-time text (such as dC) flashes at 1 Hz with all three digits dark while the panel stays lit;
+  // hold it across a dark half of up to 1 s.
+  static constexpr uint32_t kTextHoldMs = 1000;
+  if (panel_blank || std::string_view(status) == "Completed") {
+    this->held_text_[0] = '\0';
+  } else if (((p[11] | p[13] | p[15]) & 0x7f) != 0) {
+    if (delay_hours >= 0 || minutes >= 0) {
+      this->held_text_[0] = '\0';
+    } else {
+      washer_dc92_02395a_display_text(p[11], p[13], p[15], this->held_text_);
+    }
+    this->digits_lit_ms_ = now;
+  } else if (now - this->digits_lit_ms_ >= kTextHoldMs) {
+    this->held_text_[0] = '\0';
+  }
   char display[32];
   if (end_glyph)
     snprintf(display, sizeof(display), "End");
@@ -321,6 +337,8 @@ void SamsungWasherComponent::handle_dc92_02395a_frame_(const std::vector<uint8_t
     snprintf(display, sizeof(display), "%dh", delay_hours);
   else if (minutes >= 0)
     snprintf(display, sizeof(display), "%d:%02d", minutes / 60, minutes % 60);
+  else if (this->held_text_[0] != '\0')
+    snprintf(display, sizeof(display), "%s", this->held_text_);
   else
     snprintf(display, sizeof(display), "Unknown / non-time display");
   publish_text(this->displayed_time_text_sensor_, display);

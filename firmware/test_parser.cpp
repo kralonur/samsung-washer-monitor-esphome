@@ -499,5 +499,38 @@ int main(int argc, char **argv) {
          "Wrinkle Prevent");
   assert(std::string(washer_dc92_02401a_stage(dryer_wp_dark.data(), "Completed", "Cooling", false)) == "None");
 
+  // Generic 7-segment display text (including service codes and 0/O, 5/S, 9/g homoglyphs); load-sensing outer segments are excluded.
+  auto disp_text = [](uint8_t b11, uint8_t b13, uint8_t b15) -> std::string {
+    char buf[4];
+    return washer_dc92_02395a_display_text(b11, b13, b15, buf) ? std::string(buf) : std::string();
+  };
+  assert(disp_text(0x00, 0x5e, 0x39) == "dC");
+  assert(disp_text(0x00, 0xde, 0xb9) == "dC"); // Captured with Wash/Rinse LEDs on bit 7.
+  assert(disp_text(0x00, 0x5e, 0x71) == "dF");
+  assert(disp_text(0x00, 0x5e, 0x3f) == "dO");
+  assert(disp_text(0x80, 0xe6, 0xb9) == "4C"); // Stage LEDs on bit 7.
+  assert(disp_text(0x00, 0x6d, 0x39) == "5C");
+  assert(disp_text(0x00, 0x3e, 0x79) == "UE");
+  assert(disp_text(0x6d, 0x1c, 0x5e) == "Sud");
+  assert(disp_text(0x6d, 0x3e, 0x5e) == "Sud");
+  assert(disp_text(0x00, 0x3f, 0x39) == "OC");
+  assert(disp_text(0x00, 0x78, 0x6d) == "tS");
+  assert(disp_text(0x00, 0x78, 0x3f) == "tO");
+  assert(disp_text(0x6f, 0x39, 0x06) == "9C1");
+  assert(disp_text(0x77, 0x39, 0x7d) == "AC6");
+  assert(disp_text(0x76, 0x39, 0x66) == "HC4");
+  assert(disp_text(0x39, 0x38, 0x6f) == "CLg");
+  assert(disp_text(0x39, 0x7f, 0x3f) == "C80");
+  assert(disp_text(0x00, 0x39, 0x6f) == "C9");
+  assert(disp_text(0x76, 0x5c, 0x78) == "Hot"); // Unlisted 3-character display text.
+  assert(disp_text(0x78, 0x6d, 0x78) == "t5t");
+  assert(disp_text(0x40, 0x40, 0x40) == "---");
+  assert(disp_text(0x00, 0x00, 0x00).empty());
+  assert(disp_text(0x00, 0x00, 0x40).empty());
+  assert(disp_text(0x30, 0x00, 0x00).empty());
+  assert(disp_text(0x39, 0x89, 0x8f).empty()); // Captured load-sensing outer segments.
+  assert(disp_text(0x31, 0x81, 0x8f).empty());
+  assert(disp_text(0x08, 0x88, 0x8e).empty());
+
   std::cout << found << " frames validated\n";
 }
