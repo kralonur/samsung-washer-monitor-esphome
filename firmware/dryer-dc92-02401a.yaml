@@ -1,0 +1,84 @@
+# Samsung DVE45T6000W dryer with the DC92-02401A control board (WM_PBA_A_PJT_DSP Rev 1.5).
+# Shares the same bare PCB, connector layout and 33-byte 38400 8N1 protocol as DC92-02395A / DC92-02392H:
+# CN6 pin 1 = 5 V, CN6 pin 5 = GND, CN3 pin 4 = readings RX, CN3 pin 3 = optional raw diagnostics RX.
+# Note: on Seeed Studio XIAO ESP32-C6, drive GPIO3 LOW (RF switch enable) and GPIO14 LOW (onboard ceramic antenna) on boot.
+substitutions:
+  cn803_pin2_rx_pin: GPIO2
+  cn803_pin1_rx_pin: GPIO1
+
+esphome:
+  name: samsung-dryer
+  friendly_name: Samsung dryer
+
+esp32:
+  board: esp32-c6-devkitc-1
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  hardware_uart: USB_SERIAL_JTAG
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+# Network: Wi-Fi. For Thread, copy the network and openthread blocks from washer-thread.yaml.
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+external_components:
+  - source: github://kralonur/samsung-washer-monitor-esphome@main
+    components: [samsung_washer]
+
+uart:
+  - id: cn803_pin2_uart
+    rx_pin: ${cn803_pin2_rx_pin}
+    baud_rate: 38400
+  - id: cn803_pin1_uart
+    rx_pin: ${cn803_pin1_rx_pin}
+    baud_rate: 38400
+
+samsung_washer:
+  model: DC92-02401A
+  uart_id: cn803_pin1_uart
+  secondary_uart_id: cn803_pin2_uart
+  cycle_status:
+    name: Cycle status
+    icon: mdi:tumble-dryer
+  cycle_stage:
+    name: Cycle stage
+  program_indicator:
+    name: Program indicator
+    icon: mdi:tumble-dryer
+  dryness_selection:
+    name: Dryness selection
+  temperature_selection:
+    name: Temperature selection
+  time_selection:
+    name: Time selection
+  displayed_time:
+    name: Displayed time
+  wrinkle_prevent_indicator:
+    name: Wrinkle Prevent indicator
+  sensor_dry_indicator:
+    name: Sensor Dry indicator
+  filter_check_indicator:
+    name: Filter check indicator
+  child_lock_indicator:
+    name: Child lock indicator
+  eco_dry_indicator:
+    name: Eco Dry indicator
+  damp_alert_indicator:
+    name: Damp Alert indicator
+  alarm:
+    name: Alarm
+  uart_link_active:
+    name: UART link active
+  uart_raw_capture:
+    name: UART raw capture

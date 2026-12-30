@@ -67,6 +67,8 @@ class ConfigTest(unittest.TestCase):
             "example": example("washer.yaml"),
             "thread_example": example("washer-thread.yaml"),
             "dc92_02395a_example": example("washer-dc92-02395a.yaml"),
+            "dc92_02392h_example": example("washer-dc92-02392h.yaml"),
+            "dc92_02401a_example": example("dryer-dc92-02401a.yaml"),
             "minimal": BASE.replace("  secondary_uart_id: secondary\n", ""),
             "dual_uart": BASE,
             "cycle_only": BASE + "  cycle_status:\n    name: Cycle status\n",
@@ -115,31 +117,56 @@ class ConfigTest(unittest.TestCase):
         ), False, "used both")
 
     def test_model_selects_pcb(self):
-        new_board = BASE.replace("baud_rate: 9600", "baud_rate: 38400").replace(
-            "  uart_id: primary\n", "  model: dc92-02395a\n  uart_id: primary\n"
-        )
-        self.validate(new_board, True)
-        self.validate(new_board.replace("model: dc92-02395a", "model: dc92_02395a"), True)
+        for board in ("dc92-02395a", "dc92-02392h", "dc92-02401a"):
+            new_board = BASE.replace("baud_rate: 9600", "baud_rate: 38400").replace(
+                "  uart_id: primary\n", f"  model: {board}\n  uart_id: primary\n"
+            )
+            self.validate(new_board, True)
+            self.validate(new_board.replace(board, board.replace("-", "_")), True)
+            self.validate(BASE.replace(
+                "  uart_id: primary\n", f"  model: {board}\n  uart_id: primary\n"
+            ), False, "requires baud rate 38400")
         self.validate(BASE.replace(
             "  uart_id: primary\n", "  model: not-a-board\n  uart_id: primary\n"
         ), False, "Unknown value")
-        self.validate(BASE.replace(
-            "  uart_id: primary\n", "  model: dc92-02395a\n  uart_id: primary\n"
-        ), False, "requires baud rate 38400")
         self.validate(BASE.replace("baud_rate: 9600", "baud_rate: 38400"), False, "requires baud rate 9600")
 
     def test_model_rejects_unsupported_entities(self):
-        new_board = BASE.replace("baud_rate: 9600", "baud_rate: 38400").replace(
-            "  uart_id: primary\n", "  model: DC92-02395A\n  uart_id: primary\n"
-        )
+        def model_cfg(name):
+            return BASE.replace("baud_rate: 9600", "baud_rate: 38400").replace(
+                "  uart_id: primary\n", f"  model: {name}\n  uart_id: primary\n"
+            )
+
+        dc92_02395a = model_cfg("DC92-02395A")
+        dc92_02392h = model_cfg("DC92-02392H")
+        dc92_02401a = model_cfg("DC92-02401A")
         for config, key, model in (
             (BASE, "cycle_stage", "DC92-01950B"),
             (BASE, "soil_selection", "DC92-01950B"),
+            (BASE, "dryness_selection", "DC92-01950B"),
             (BASE, "add_garment_indicator", "DC92-01950B"),
             (BASE, "self_clean_indicator", "DC92-01950B"),
+            (BASE, "sensor_dry_indicator", "DC92-01950B"),
             (BASE, "alarm", "DC92-01950B"),
-            (new_board, "option", "DC92-02395A"),
-            (new_board, "panel_on", "DC92-02395A"),
+            (dc92_02395a, "option", "DC92-02395A"),
+            (dc92_02395a, "panel_on", "DC92-02395A"),
+            (dc92_02395a, "dryness_selection", "DC92-02395A"),
+            (dc92_02395a, "sensor_dry_indicator", "DC92-02395A"),
+            (dc92_02395a, "filter_check_indicator", "DC92-02395A"),
+            (dc92_02395a, "eco_dry_indicator", "DC92-02395A"),
+            (dc92_02392h, "steam_indicator", "DC92-02392H"),
+            (dc92_02392h, "sensor_dry_indicator", "DC92-02392H"),
+            (dc92_02392h, "filter_check_indicator", "DC92-02392H"),
+            (dc92_02392h, "dryness_selection", "DC92-02392H"),
+            (dc92_02401a, "spin_selection", "DC92-02401A"),
+            (dc92_02401a, "rinse_selection", "DC92-02401A"),
+            (dc92_02401a, "soil_selection", "DC92-02401A"),
+            (dc92_02401a, "door_lock_indicator", "DC92-02401A"),
+            (dc92_02401a, "add_garment_indicator", "DC92-02401A"),
+            (dc92_02401a, "self_clean_indicator", "DC92-02401A"),
+            (dc92_02401a, "steam_indicator", "DC92-02401A"),
+            (dc92_02401a, "pre_soak_indicator", "DC92-02401A"),
+            (dc92_02401a, "delay_indicator", "DC92-02401A"),
         ):
             with self.subTest(model=model, key=key):
                 self.validate(

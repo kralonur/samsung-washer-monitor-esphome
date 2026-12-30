@@ -525,6 +525,189 @@ inline void run() {
   feed(wf, wf_uart, sign_dc92(multi_prog_zero));
   assert(wf_status.state == "Unknown");
 
+  // DC92-02392H (WF45T6000AW): Sanitize slot is Activewear, and byte 5 bit 6 is Alarm Off.
+  TestUART t6000_uart;
+  SamsungWasherComponent t6000;
+  text_sensor::TextSensor t6000_program;
+  binary_sensor::BinarySensor t6000_alarm;
+  t6000.set_uart_parent(&t6000_uart);
+  t6000.set_model(WasherModel::DC92_02392H);
+  t6000.set_program_indicator_text_sensor(&t6000_program);
+  t6000.set_alarm_binary_sensor(&t6000_alarm);
+  feed(t6000, t6000_uart, wf_hex("5AA5C018011E815C0118015B01DB00FF00800000000000FF00000000002300476E"));
+  assert(t6000_program.state == "Activewear" && t6000_alarm.state);
+  feed(t6000, t6000_uart, steam_on); // Byte 5 bit 6 set -> Alarm Off LED lit -> alarm false.
+  assert(!t6000_alarm.state);
+
+  // DC92-02401A (DVE45T6000W dryer): native dryer programs, columns, indicators and stages.
+  TestUART dryer_uart;
+  SamsungWasherComponent dryer;
+  text_sensor::TextSensor dr_status, dr_stage, dr_program, dr_dryness, dr_temp, dr_time, dr_display;
+  binary_sensor::BinarySensor dr_wp, dr_eco, dr_damp, dr_sensor_dry, dr_filter, dr_child_lock, dr_alarm;
+  dryer.set_uart_parent(&dryer_uart);
+  dryer.set_model(WasherModel::DC92_02401A);
+  dryer.set_cycle_status_text_sensor(&dr_status);
+  dryer.set_cycle_stage_text_sensor(&dr_stage);
+  dryer.set_program_indicator_text_sensor(&dr_program);
+  dryer.set_dryness_selection_text_sensor(&dr_dryness);
+  dryer.set_temperature_selection_text_sensor(&dr_temp);
+  dryer.set_time_selection_text_sensor(&dr_time);
+  dryer.set_displayed_time_text_sensor(&dr_display);
+  dryer.set_wrinkle_prevent_indicator_binary_sensor(&dr_wp);
+  dryer.set_eco_dry_indicator_binary_sensor(&dr_eco);
+  dryer.set_damp_alert_indicator_binary_sensor(&dr_damp);
+  dryer.set_sensor_dry_indicator_binary_sensor(&dr_sensor_dry);
+  dryer.set_filter_check_indicator_binary_sensor(&dr_filter);
+  dryer.set_child_lock_indicator_binary_sensor(&dr_child_lock);
+  dryer.set_alarm_binary_sensor(&dr_alarm);
+
+  // Captured frames from Samsung DVE45T6000W (DC92-02401A), including power-on Filter Check blink (byte 17 = 0x03).
+  const auto dr_delicates = wf_hex("5AA5C010000040400100010001DB00ED00010000000000FF00000000003300B101");
+  const auto dr_delicates_muted = wf_hex("5AA5C010000040400100010001DB00ED00090000000000FF000000000023005919");
+  const auto dr_normal_cl = wf_hex("5AA5C01E000001400100010001ED808600050000000000FF000000000023004EB2");
+  const auto dr_normal = wf_hex("5AA5C01E000000400100010001E680DB00010000000000FF0000000000230091EF");
+  const auto dr_filter_blink = wf_hex("5AA5C01E000000400100010001E680DB00030000000000FF00000000002300672D");
+  const auto dr_air_fluff = wf_hex("5AA5C0000010004000000000005B40BF00000000000000FF00000000002300B6E9");
+
+  feed(dryer, dryer_uart, dr_delicates);
+  assert(dr_program.state == "Delicates" && dr_dryness.state == "3" && dr_temp.state == "Low");
+  assert(dr_time.state == "No indicator" && dr_display.state == "0:25" && dr_stage.state == "Drying >> Cooling");
+  assert(dr_sensor_dry.state && dr_alarm.state && !dr_filter.state && !dr_child_lock.state);
+  assert(!dr_wp.state && !dr_eco.state && !dr_damp.state);
+
+  feed(dryer, dryer_uart, dr_filter_blink);
+  assert(dr_sensor_dry.state && dr_filter.state && !dr_child_lock.state);
+
+  feed(dryer, dryer_uart, dr_delicates_muted);
+  assert(!dr_alarm.state);
+
+  feed(dryer, dryer_uart, dr_normal_cl);
+  assert(dr_program.state == "Normal" && dr_dryness.state == "4" && dr_temp.state == "4");
+  assert(dr_display.state == "0:51" && dr_child_lock.state && dr_alarm.state);
+
+  feed(dryer, dryer_uart, dr_normal);
+  assert(!dr_child_lock.state && dr_display.state == "0:42" && dr_stage.state == "Drying >> Cooling");
+
+  feed(dryer, dryer_uart, dr_air_fluff);
+  assert(dr_program.state == "Air Fluff" && dr_time.state == "20 min" && dr_temp.state == "No indicator");
+  assert(dr_dryness.state == "No indicator" && dr_display.state == "0:20" && dr_stage.state == "Cooling");
+  assert(!dr_sensor_dry.state && !dr_filter.state);
+
+  // Synthesize Eco Dry (b3|=0x20), Damp Alert (b5|=0x40), Wrinkle Prevent (b7|=0x10) and "End" display.
+  auto dr_opts = dr_normal;
+  dr_opts[3] |= 0x20;
+  dr_opts[5] |= 0x40;
+  dr_opts[7] |= 0x10;
+  feed(dryer, dryer_uart, sign_dc92(dr_opts));
+  assert(dr_eco.state && dr_damp.state && dr_wp.state);
+
+  auto dr_end = dr_air_fluff;
+  dr_end[7] = 0x00;
+  dr_end[11] = 0x79; // E
+  dr_end[13] = 0x54; // n
+  dr_end[15] = 0x5e; // d
+  feed(dryer, dryer_uart, sign_dc92(dr_end));
+  assert(dr_display.state == "End" && dr_status.state == "Completed" && dr_stage.state == "None");
+
+  // Start a running Drying cycle with Wrinkle Prevent enabled; a door-open error display ("dC", 0x5e / 0x39)
+  // must NOT be treated as Completed or Wrinkle Prevent.
+  auto dr_run_lit = dr_normal;
+  dr_run_lit[7] |= 0x10;
+  dr_run_lit = sign_dc92(dr_run_lit);
+  auto dr_run_dark = dr_normal;
+  dr_run_dark[7] = (dr_run_dark[7] & ~0x40) | 0x10;
+  dr_run_dark[13] &= ~0x80;
+  dr_run_dark[14] &= ~0x80;
+  dr_run_dark = sign_dc92(dr_run_dark);
+  feed(dryer, dryer_uart, dr_run_lit);
+  assert(dr_status.state == "Unknown");
+  feed(dryer, dryer_uart, dr_run_dark);
+  feed(dryer, dryer_uart, dr_run_lit);
+  feed(dryer, dryer_uart, dr_run_dark);
+  assert(dr_status.state == "Running" && dr_stage.state == "Drying" && dr_wp.state);
+  auto dr_dc_error = completed;
+  dr_dc_error[7] = 0x10;
+  dr_dc_error[13] = 0x5e; // d
+  dr_dc_error[15] = 0x39; // C
+  feed(dryer, dryer_uart, sign_dc92(dr_dc_error));
+  assert(dr_status.state == "Running" && dr_stage.state == "Drying");
+  assert(dr_display.state == "Unknown / non-time display");
+
+  // Captured post-cycle Wrinkle Prevent frames from DVE45T6000W (DC92-02401A):
+  // displays single "0" (0x3F on byte 15) while blinking byte 7 between 0x10 (400 ms) and 0x00 (600 ms).
+  const auto dr_wp_lit = wf_hex("5AA5C00000000010000000000000003F00000000000000FF000000000023000885");
+  const auto dr_wp_dark = wf_hex("5AA5C00000000000000000000000003F00000000000000FF0000000000230048D6");
+  feed(dryer, dryer_uart, dr_wp_lit);
+  assert(dr_status.state == "Completed" && dr_stage.state == "Wrinkle Prevent" && dr_wp.state);
+  assert(dr_display.state == "0:00");
+  delay(600);
+  feed(dryer, dryer_uart, dr_wp_dark);
+  assert(dr_status.state == "Completed" && dr_stage.state == "Wrinkle Prevent" && dr_wp.state);
+  delay(400);
+  feed(dryer, dryer_uart, dr_wp_lit);
+  assert(dr_status.state == "Completed" && dr_stage.state == "Wrinkle Prevent" && dr_wp.state);
+
+  // Fresh component (or recovery after UART timeout) entering mid-Wrinkle-Prevent without a prior End frame.
+  TestUART fresh_dr_uart;
+  SamsungWasherComponent fresh_dryer;
+  text_sensor::TextSensor fresh_dr_status, fresh_dr_stage;
+  binary_sensor::BinarySensor fresh_dr_wp, fresh_dr_filter;
+  fresh_dryer.set_uart_parent(&fresh_dr_uart);
+  fresh_dryer.set_model(WasherModel::DC92_02401A);
+  fresh_dryer.set_cycle_status_text_sensor(&fresh_dr_status);
+  fresh_dryer.set_cycle_stage_text_sensor(&fresh_dr_stage);
+  fresh_dryer.set_wrinkle_prevent_indicator_binary_sensor(&fresh_dr_wp);
+  fresh_dryer.set_filter_check_indicator_binary_sensor(&fresh_dr_filter);
+  feed(fresh_dryer, fresh_dr_uart, dr_wp_dark);
+  assert(fresh_dr_status.state == "Completed" && fresh_dr_stage.state == "None" && !fresh_dr_wp.state);
+  delay(600);
+  feed(fresh_dryer, fresh_dr_uart, dr_wp_lit);
+  assert(fresh_dr_status.state == "Completed" && fresh_dr_stage.state == "Wrinkle Prevent" && fresh_dr_wp.state);
+  delay(600);
+  feed(fresh_dryer, fresh_dr_uart, dr_wp_dark);
+  assert(fresh_dr_status.state == "Completed" && fresh_dr_stage.state == "Wrinkle Prevent" && fresh_dr_wp.state);
+  feed(fresh_dryer, fresh_dr_uart, completed);
+  assert(fresh_dr_status.state == "Completed" && fresh_dr_stage.state == "None" && !fresh_dr_wp.state);
+  feed(fresh_dryer, fresh_dr_uart, powered_off);
+  assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None");
+  // On DC92-02401A, byte 17 bit 1 (0x02) is Filter Check rather than Door Lock, so it is not a blank panel.
+  feed(fresh_dryer, fresh_dr_uart, spin_cancel_coast);
+  assert(fresh_dr_status.state == "Unknown" && fresh_dr_filter.state);
+
+  // Blinking stage-less dryer display ("dC") stays None on both halves, and Power cancel (byte 24 = 0x03) at 0:01 is Off.
+  auto dr_dc_lit = dr_dc_error;
+  dr_dc_lit[7] |= 0x40;
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_dc_lit));
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_dc_error));
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_dc_lit));
+  assert(fresh_dr_status.state == "Running" && fresh_dr_stage.state == "None");
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_dc_error));
+  assert(fresh_dr_status.state == "Running" && fresh_dr_stage.state == "None");
+  auto dr_1m = dr_air_fluff;
+  dr_1m[13] = 0x00;
+  dr_1m[15] = 0x86; // 0:01 with Cooling LED lit
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_1m));
+  assert(fresh_dr_status.state == "Running" && fresh_dr_stage.state == "Cooling");
+  auto dr_power_off_chime = completed;
+  dr_power_off_chime[24] = 0x03;
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_power_off_chime));
+  assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None");
+  feed(fresh_dryer, fresh_dr_uart, completed);
+  assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None");
+
+  // Even on a muted dryer (byte 24 = 0x00), a non-time "dC" error replacing 0:01 clears last_running_minutes_ so cancel is Off.
+  auto dr_1m_dark = dr_1m;
+  dr_1m_dark[7] &= ~0x40;
+  dr_1m_dark[15] &= ~0x80;
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_1m));
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_1m_dark));
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_1m));
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_1m_dark));
+  assert(fresh_dr_status.state == "Running" && fresh_dr_stage.state == "Cooling");
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_dc_error));
+  feed(fresh_dryer, fresh_dr_uart, completed);
+  assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None");
+
   std::puts("PASS: component runtime tests");
   std::exit(0);
 }

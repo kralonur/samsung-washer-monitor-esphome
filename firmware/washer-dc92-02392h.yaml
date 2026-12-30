@@ -1,0 +1,84 @@
+# Samsung WF45T6000AW with the DC92-02392H control board (WM_PBA_A_PJT_DSP Rev 1.5).
+# Pin 1 frames are 33 bytes at 38400 8N1 (CN3 pin 4 = readings, CN3 pin 3 = optional raw capture; 5 V = CN6 pin 1, GND = CN6 pin 5).
+# Compared with DC92-02395A, byte 6 bit 7 is Activewear (instead of Sanitize) and byte 5 bit 6 is the Alarm Off LED (no Steam button).
+# Note: on Seeed Studio XIAO ESP32-C6, drive GPIO3 LOW (RF switch enable) and GPIO14 LOW (onboard ceramic antenna) on boot.
+substitutions:
+  cn803_pin2_rx_pin: GPIO2
+  cn803_pin1_rx_pin: GPIO1
+
+esphome:
+  name: samsung-washer
+  friendly_name: Samsung washer
+
+esp32:
+  board: esp32-c6-devkitc-1
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  hardware_uart: USB_SERIAL_JTAG
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+# Network: Wi-Fi. For Thread, copy the network and openthread blocks from washer-thread.yaml.
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+external_components:
+  - source: github://kralonur/samsung-washer-monitor-esphome@main
+    components: [samsung_washer]
+
+uart:
+  - id: cn803_pin2_uart
+    rx_pin: ${cn803_pin2_rx_pin}
+    baud_rate: 38400
+  - id: cn803_pin1_uart
+    rx_pin: ${cn803_pin1_rx_pin}
+    baud_rate: 38400
+
+samsung_washer:
+  model: DC92-02392H
+  uart_id: cn803_pin1_uart
+  secondary_uart_id: cn803_pin2_uart
+  cycle_status:
+    name: Cycle status
+  cycle_stage:
+    name: Cycle stage
+  program_indicator:
+    name: Program indicator
+  temperature_selection:
+    name: Temperature selection
+  spin_selection:
+    name: Spin selection
+  rinse_selection:
+    name: Rinse selection
+  soil_selection:
+    name: Soil selection
+  displayed_time:
+    name: Displayed time
+  add_garment_indicator:
+    name: Add garment indicator
+  door_lock_indicator:
+    name: Door lock indicator
+  self_clean_indicator:
+    name: Self Clean indicator
+  child_lock_indicator:
+    name: Child lock indicator
+  pre_soak_indicator:
+    name: Pre Soak indicator
+  delay_indicator:
+    name: Delay indicator
+  alarm:
+    name: Alarm
+  uart_link_active:
+    name: UART link active
+  uart_raw_capture:
+    name: UART raw capture

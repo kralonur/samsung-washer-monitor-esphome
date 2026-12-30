@@ -15,6 +15,8 @@ namespace esphome::samsung_washer {
 enum class WasherModel : uint8_t {
   DC92_01950B,
   DC92_02395A,
+  DC92_02392H,
+  DC92_02401A,
 };
 
 class SamsungWasherRawCaptureSwitch final : public switch_::Switch, public Component {
@@ -36,8 +38,8 @@ class SamsungWasherComponent final : public PollingComponent, public uart::UARTD
 
   void set_model(WasherModel model) {
     this->model_ = model;
-    // Pin 2 is raw capture only. Its frame length is not known for DC92-02395A.
-    this->primary_parser_.set_length(model == WasherModel::DC92_02395A ? 33 : 32);
+    // Pin 2 is raw capture only. Its frame length is 31 bytes on DC92-02401A and unused for sensors.
+    this->primary_parser_.set_length(model != WasherModel::DC92_01950B ? 33 : 32);
   }
   void set_secondary_uart(uart::UARTComponent *uart) { this->secondary_uart_ = uart; }
   void set_raw_capture_switch(switch_::Switch *sw) { this->raw_capture_switch_ = sw; }
@@ -49,6 +51,8 @@ class SamsungWasherComponent final : public PollingComponent, public uart::UARTD
   SUB_TEXT_SENSOR(spin_selection)
   SUB_TEXT_SENSOR(rinse_selection)
   SUB_TEXT_SENSOR(soil_selection)
+  SUB_TEXT_SENSOR(dryness_selection)
+  SUB_TEXT_SENSOR(time_selection)
   SUB_TEXT_SENSOR(displayed_time)
   SUB_TEXT_SENSOR(option_selection)
 
@@ -59,10 +63,15 @@ class SamsungWasherComponent final : public PollingComponent, public uart::UARTD
   SUB_BINARY_SENSOR(lock_indicator)
   SUB_BINARY_SENSOR(add_garment_indicator)
   SUB_BINARY_SENSOR(self_clean_indicator)
+  SUB_BINARY_SENSOR(sensor_dry_indicator)
   SUB_BINARY_SENSOR(child_lock_indicator)
   SUB_BINARY_SENSOR(steam_indicator)
   SUB_BINARY_SENSOR(pre_soak_indicator)
   SUB_BINARY_SENSOR(delay_indicator)
+  SUB_BINARY_SENSOR(filter_check_indicator)
+  SUB_BINARY_SENSOR(wrinkle_prevent_indicator)
+  SUB_BINARY_SENSOR(eco_dry_indicator)
+  SUB_BINARY_SENSOR(damp_alert_indicator)
   SUB_BINARY_SENSOR(alarm)
 
  protected:
@@ -82,10 +91,12 @@ class SamsungWasherComponent final : public PollingComponent, public uart::UARTD
 
   uint32_t last_primary_ms_{0};
   uint32_t blank_since_ms_{0};
+  uint32_t wrinkle_prevent_ms_{0};
   bool has_primary_frame_{false};
   bool blank_pending_{false};
   bool panel_on_known_{false};
   bool panel_on_state_{false};
+  bool wrinkle_prevent_active_{false};
   const char *last_stage_{"None"};
 
   std::vector<uint8_t> primary_raw_buf_{};
