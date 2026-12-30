@@ -359,9 +359,12 @@ int main(int argc, char **argv) {
   };
   const auto completed = decode_hex("5AA5C00000000000000000000000000000000000000000FF0000000000230054D2");
   const auto powered_off = decode_hex("5AA5C00000000000000000000000000000000000000000FF000000000003005234");
+  const auto spin_cancel_coast = decode_hex("5AA5C00000000000000000000000000000020000000000FF00000000002300A210");
   const auto spin_lit = decode_hex("5AA5C000001E0040000000000006800600800000000000FF00000000002300AF44");
   assert(washer_dc92_02395a_panel_blank(completed.data()) && completed[29] == 0x23);
   assert(washer_dc92_02395a_panel_blank(powered_off.data()) && powered_off[29] == 0x03);
+  assert(washer_dc92_02395a_panel_blank(spin_cancel_coast.data()) && spin_cancel_coast[29] == 0x23);
+  assert(!washer_dc92_02395a_panel_blank(spin_cancel_coast.data(), false));
   assert(!washer_dc92_02395a_panel_blank(spin_lit.data()) && (spin_lit[7] & 0x40));
   WasherParser dc92_parser(33);
   WasherParser old_parser(32);

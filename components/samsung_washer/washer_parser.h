@@ -200,11 +200,14 @@ class WasherDc9202395aCycleStatus {
   const char *state_ = "Unknown";
 };
 
-// Bytes 3 through 22 hold the panel lights and digits. Both captured
-// Off and Completed frames leave that range clear.
-inline bool washer_dc92_02395a_panel_blank(const uint8_t *frame) {
-  for (int i = 3; i <= 22; ++i)
-    if (frame[i] != 0) return false;
+// Bytes 3 through 22 hold the panel lights and digits. Captured Off and Completed
+// frames leave that range clear, except byte 17 bit 1 (0x02, door lock), which stays
+// lit while a spinning drum brakes to a stop before unlocking after Power is pressed.
+inline bool washer_dc92_02395a_panel_blank(const uint8_t *frame, bool ignore_door_lock = true) {
+  for (int i = 3; i <= 22; ++i) {
+    const uint8_t value = (i == 17 && ignore_door_lock) ? uint8_t(frame[i] & ~0x02) : frame[i];
+    if (value != 0) return false;
+  }
   return true;
 }
 

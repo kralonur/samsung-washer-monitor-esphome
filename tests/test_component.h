@@ -448,6 +448,23 @@ inline void run() {
   feed(wf, wf_uart, temperature_1);
   assert(wf_status.state == "Unknown");
 
+  // Cancelling mid-spin (0:11 remaining) while door lock (byte 17 = 0x02) stays lit during coast-down
+  // must report Off immediately rather than pulsing Paused after 2 seconds.
+  const auto spin_dark_locked = wf_hex("5AA5C000001E0000000000000006000600020000000000FF00000000002300EF9D");
+  const auto spin_cancel_chime = wf_hex("5AA5C00000000000000000000000000000020000000000FF030000000023007A92");
+  const auto spin_cancel_coast = wf_hex("5AA5C00000000000000000000000000000020000000000FF00000000002300A210");
+  feed(wf, wf_uart, spin_dark_locked);
+  feed(wf, wf_uart, spin_lit);
+  feed(wf, wf_uart, spin_dark_locked);
+  assert(wf_status.state == "Running" && wf_stage.state == "Spin" && wf_display.state == "0:11" && wf_lock.state);
+  feed(wf, wf_uart, spin_cancel_chime);
+  assert(wf_status.state == "Off" && wf_stage.state == "None" && wf_lock.state);
+  delay(2600);
+  feed(wf, wf_uart, spin_cancel_coast);
+  assert(wf_status.state == "Off" && wf_stage.state == "None" && wf_lock.state);
+  feed(wf, wf_uart, powered_off);
+  assert(wf_status.state == "Off" && wf_stage.state == "None" && !wf_lock.state);
+
   std::puts("PASS: component runtime tests");
   std::exit(0);
 }
