@@ -219,8 +219,8 @@ inline void run() {
   // DC92-02395A frames are 33 bytes and must not update the original decoder.
   TestUART wf_uart;
   SamsungWasherComponent wf;
-  text_sensor::TextSensor wf_status, wf_program, wf_temperature, wf_spin, wf_rinse, wf_soil, wf_display;
-  binary_sensor::BinarySensor wf_link, wf_panel, wf_lock, wf_child_lock, wf_steam, wf_pre_soak, wf_delay, wf_alarm;
+  text_sensor::TextSensor wf_status, wf_stage, wf_program, wf_temperature, wf_spin, wf_rinse, wf_soil, wf_display;
+  binary_sensor::BinarySensor wf_link, wf_panel, wf_add_garment, wf_lock, wf_self_clean, wf_child_lock, wf_steam, wf_pre_soak, wf_delay, wf_alarm;
   auto wf_hex = [](const char *hex) {
     std::vector<uint8_t> bytes;
     while (hex[0] != 0 && hex[1] != 0) {
@@ -230,11 +230,23 @@ inline void run() {
     }
     return bytes;
   };
+  auto sign_dc92 = [](std::vector<uint8_t> p) {
+    uint16_t crc = 0xffff;
+    for (size_t i = 0; i < p.size() - 2; ++i) {
+      crc ^= uint16_t(p[i]) << 8;
+      for (int bit = 0; bit < 8; ++bit)
+        crc = (crc & 0x8000) ? (crc << 1) ^ 0x1021 : crc << 1;
+    }
+    p[p.size() - 2] = crc >> 8;
+    p[p.size() - 1] = crc & 0xff;
+    return p;
+  };
   const auto temperature_1 = wf_hex("5AA5C018001E005C0000000001E680FF00800000000000FF00000000002300A907");
   const auto rinse_0 = wf_hex("5AA5C000001E005C0100010001CF806D00800000000000FF00000000002300DBEA");
   const auto soil_5 = wf_hex("5AA5C010001F005F0118010601CF80EF00800000000000FF0000000000230051DB");
   wf.set_uart_parent(&wf_uart);
   wf.set_cycle_status_text_sensor(&wf_status);
+  wf.set_cycle_stage_text_sensor(&wf_stage);
   wf.set_program_indicator_text_sensor(&wf_program);
   wf.set_temperature_selection_text_sensor(&wf_temperature);
   wf.set_spin_selection_text_sensor(&wf_spin);
@@ -243,7 +255,9 @@ inline void run() {
   wf.set_displayed_time_text_sensor(&wf_display);
   wf.set_link_active_binary_sensor(&wf_link);
   wf.set_panel_on_binary_sensor(&wf_panel);
+  wf.set_add_garment_indicator_binary_sensor(&wf_add_garment);
   wf.set_lock_indicator_binary_sensor(&wf_lock);
+  wf.set_self_clean_indicator_binary_sensor(&wf_self_clean);
   wf.set_child_lock_indicator_binary_sensor(&wf_child_lock);
   wf.set_steam_indicator_binary_sensor(&wf_steam);
   wf.set_pre_soak_indicator_binary_sensor(&wf_pre_soak);
@@ -256,7 +270,10 @@ inline void run() {
   assert(wf_temperature.state == "Cold" && wf_rinse.state == "2");
   assert(wf_spin.state == "4" && wf_soil.state == "3" && wf_display.state == "0:48");
   assert(wf_status.state == "Unknown" && wf_program.state == "Normal" && !wf_panel.has_state());
-  assert(wf_lock.has_state() && !wf_lock.state); // Byte 17 is 0x80; bit 7 is not the lock.
+  assert(wf_stage.state == "Wash >> Rinse >> Spin");
+  assert(wf_lock.has_state() && !wf_lock.state); // Byte 17 is 0x80; bit 7 is Spin, not an icon.
+  assert(wf_add_garment.has_state() && !wf_add_garment.state);
+  assert(wf_self_clean.has_state() && !wf_self_clean.state);
   assert(wf_child_lock.has_state() && !wf_child_lock.state);
   assert(wf_steam.has_state() && !wf_steam.state);
   assert(wf_pre_soak.has_state() && !wf_pre_soak.state);
@@ -264,6 +281,7 @@ inline void run() {
   assert(wf_alarm.has_state() && wf_alarm.state);
   feed(wf, wf_uart, rinse_0);
   assert(wf_temperature.state == "3" && wf_rinse.state == "0" && wf_soil.state == "3");
+  assert(wf_stage.state == "Wash >> Spin");
   feed(wf, wf_uart, soil_5);
   assert(wf_spin.state == "High" && wf_soil.state == "Heavy" && wf_rinse.state == "1");
   assert(wf_display.state == "1:39");
@@ -286,9 +304,13 @@ inline void run() {
   const auto minutes_41 = wf_hex("5AA5C018001E005C0000000001E6808600830000000000FF000000000023007433");
   const auto minutes_37 = wf_hex("5AA5C018001E001C00000000014F00A700820000000000FF000000000023001399");
   feed(wf, wf_uart, minutes_41);
-  assert(wf_display.state == "0:41" && wf_lock.state && wf_program.state == "Normal");
-  feed(wf, wf_uart, minutes_37); // Normal's light is off in this copy while the program blinks.
-  assert(wf_display.state == "0:37" && wf_lock.state && wf_program.state == "Normal");
+  assert(wf_display.state == "0:41" && wf_add_garment.state && wf_lock.state && wf_program.state == "Normal");
+  feed(wf, wf_uart, minutes_37); // Normal's light is off in this copy while the program blinks; Add Garment (bit 0) cleared.
+  assert(wf_display.state == "0:37" && !wf_add_garment.state && wf_lock.state && wf_program.state == "Normal");
+  auto self_clean_reminder = temperature_1;
+  self_clean_reminder[17] |= 0x04;
+  feed(wf, wf_uart, sign_dc92(self_clean_reminder));
+  assert(wf_self_clean.state && !wf_child_lock.state);
   const auto door_locked = wf_hex("5AA5C00000000000000000000000003F00020000000000FF00000000002300BE14");
   const auto door_unlocked = wf_hex("5AA5C00000000000000000000000003F00000000000000FF0000000000230048D6");
   const auto door_locked_copy = wf_hex("5AA5C000001E005C000000000000800600820000000000FF000000000023006D04");
@@ -357,24 +379,150 @@ inline void run() {
   const auto completed = wf_hex("5AA5C00000000000000000000000000000000000000000FF0000000000230054D2");
   const auto powered_off = wf_hex("5AA5C00000000000000000000000000000000000000000FF000000000003005234");
   feed(wf, wf_uart, powered_off);
-  assert(wf_status.state == "Off");
+  assert(wf_status.state == "Off" && wf_stage.state == "None");
   feed(wf, wf_uart, temperature_1);
   assert(wf_status.state == "Unknown"); // Selecting a cycle before Start is not a pause.
+  // Powering off from idle (blank 0x23 chime frame) reports Off rather than Completed.
+  feed(wf, wf_uart, completed);
+  assert(wf_status.state == "Off");
+  feed(wf, wf_uart, temperature_1);
+  assert(wf_status.state == "Unknown");
+  // Three blink edges enter Running.
   feed(wf, wf_uart, spin_dark);
-  assert(wf_status.state == "Running");
+  assert(wf_status.state == "Unknown");
   feed(wf, wf_uart, spin_lit);
-  assert(wf_status.state == "Running");
+  assert(wf_status.state == "Unknown");
+  feed(wf, wf_uart, spin_dark);
+  assert(wf_status.state == "Running" && wf_stage.state == "Spin");
+  feed(wf, wf_uart, spin_lit);
+  assert(wf_status.state == "Running" && wf_stage.state == "Spin");
   delay(2100);
   feed(wf, wf_uart, spin_lit);
-  assert(wf_status.state == "Paused");
+  assert(wf_status.state == "Paused" && wf_stage.state == "Spin");
+  // Resume and finish at 0:01 remaining (<= 2 minutes) before blank 0x23 frame.
+  auto spin_1m_dark = spin_dark;
+  spin_1m_dark[13] = 0x00;
+  spin_1m_dark = sign_dc92(spin_1m_dark);
+  auto spin_1m_lit = spin_lit;
+  spin_1m_lit[13] = 0x00;
+  spin_1m_lit = sign_dc92(spin_1m_lit);
+  feed(wf, wf_uart, spin_1m_dark);
+  feed(wf, wf_uart, spin_1m_lit);
+  feed(wf, wf_uart, spin_1m_dark);
+  assert(wf_status.state == "Running" && wf_display.state == "0:01");
   feed(wf, wf_uart, completed);
-  assert(wf_status.state == "Completed");
+  assert(wf_status.state == "Completed" && wf_stage.state == "None");
   feed(wf, wf_uart, spin_lit);
   assert(wf_status.state == "Unknown");
   delay(5100);
   wf.update();
-  assert(!wf_link.state && wf_status.state == "Unknown");
+  assert(!wf_link.state && wf_status.state == "Unknown" && wf_stage.state == "None");
+  // Recover completion after a UART timeout or reboot from the issue #3 end-of-cycle sequence.
+  feed(wf, wf_uart, door_locked_copy);
+  assert(wf_status.state == "Unknown");
+  feed(wf, wf_uart, door_locked);
+  assert(wf_status.state == "Completed" && wf_stage.state == "None");
+  feed(wf, wf_uart, door_unlocked);
+  assert(wf_status.state == "Completed" && !wf_lock.state);
+  feed(wf, wf_uart, completed);
+  assert(wf_status.state == "Completed");
+  feed(wf, wf_uart, powered_off);
+  assert(wf_status.state == "Off");
+
+  // Three edges spanning > 2 seconds must not enter Running or pulse Paused.
+  feed(wf, wf_uart, spin_lit);
+  assert(wf_status.state == "Unknown");
+  delay(500);
+  feed(wf, wf_uart, spin_dark);
+  assert(wf_status.state == "Unknown");
+  delay(1500);
+  feed(wf, wf_uart, spin_lit);
+  assert(wf_status.state == "Unknown");
+  delay(1500);
+  feed(wf, wf_uart, spin_dark);
+  assert(wf_status.state == "Unknown");
+  delay(2000);
+  feed(wf, wf_uart, spin_dark);
+  assert(wf_status.state == "Unknown");
+
   feed(wf, wf_uart, temperature_1);
+  assert(wf_status.state == "Unknown");
+
+  // Cancelling mid-spin (0:11 remaining) while door lock (byte 17 = 0x02) stays lit during coast-down
+  // must report Off immediately rather than pulsing Paused after 2 seconds.
+  const auto spin_dark_locked = wf_hex("5AA5C000001E0000000000000006000600020000000000FF00000000002300EF9D");
+  const auto spin_cancel_chime = wf_hex("5AA5C00000000000000000000000000000020000000000FF030000000023007A92");
+  const auto spin_cancel_coast = wf_hex("5AA5C00000000000000000000000000000020000000000FF00000000002300A210");
+  feed(wf, wf_uart, spin_dark_locked);
+  feed(wf, wf_uart, spin_lit);
+  feed(wf, wf_uart, spin_dark_locked);
+  assert(wf_status.state == "Running" && wf_stage.state == "Spin" && wf_display.state == "0:11" && wf_lock.state);
+  feed(wf, wf_uart, spin_cancel_chime);
+  assert(wf_status.state == "Off" && wf_stage.state == "None" && wf_lock.state);
+  delay(2600);
+  feed(wf, wf_uart, spin_cancel_coast);
+  assert(wf_status.state == "Off" && wf_stage.state == "None" && wf_lock.state);
+  feed(wf, wf_uart, powered_off);
+  assert(wf_status.state == "Off" && wf_stage.state == "None" && !wf_lock.state);
+
+  // Cancelling with Power at 0:01 remaining (chime or muted coast-down with door lock lit) must report Off, not Completed.
+  auto spin_1m_locked = spin_1m_dark;
+  spin_1m_locked[17] = 0x02;
+  spin_1m_locked = sign_dc92(spin_1m_locked);
+  feed(wf, wf_uart, spin_1m_locked);
+  feed(wf, wf_uart, spin_1m_lit);
+  feed(wf, wf_uart, spin_1m_locked);
+  feed(wf, wf_uart, spin_1m_lit);
+  assert(wf_status.state == "Running" && wf_display.state == "0:01");
+  feed(wf, wf_uart, spin_cancel_chime);
+  assert(wf_status.state == "Off" && wf_stage.state == "None" && wf_lock.state);
+  feed(wf, wf_uart, spin_cancel_coast);
+  assert(wf_status.state == "Off" && wf_stage.state == "None" && wf_lock.state);
+  feed(wf, wf_uart, powered_off);
+  assert(wf_status.state == "Off" && !wf_lock.state);
+
+  // Muted cancel at 0:01 (byte 24 = 0x00, door lock still lit on blank frame) also reports Off.
+  feed(wf, wf_uart, spin_1m_locked);
+  feed(wf, wf_uart, spin_1m_lit);
+  feed(wf, wf_uart, spin_1m_locked);
+  feed(wf, wf_uart, spin_1m_lit);
+  assert(wf_status.state == "Running" && wf_display.state == "0:01");
+  feed(wf, wf_uart, spin_cancel_coast);
+  assert(wf_status.state == "Off" && wf_stage.state == "None" && wf_lock.state);
+  feed(wf, wf_uart, powered_off);
+
+  // Pausing at 0:01, switching to a non-time load-sensing cycle with stage LEDs dark, and cancelling:
+  // stage must stay None on both blink halves (no 1 Hz Spin flap) and stale 0:01 must not trigger Completed.
+  feed(wf, wf_uart, spin_1m_lit);
+  feed(wf, wf_uart, spin_1m_dark);
+  feed(wf, wf_uart, spin_1m_lit);
+  feed(wf, wf_uart, spin_1m_dark);
+  assert(wf_status.state == "Running" && wf_display.state == "0:01");
+  delay(2100);
+  feed(wf, wf_uart, spin_1m_dark);
+  assert(wf_status.state == "Paused");
+  auto sensing_lit = completed;
+  sensing_lit[7] = 0x40;
+  sensing_lit[14] = 0x80;
+  sensing_lit[15] = 0x40; // Non-time dash segment, no stage bits set.
+  sensing_lit = sign_dc92(sensing_lit);
+  auto sensing_dark = completed;
+  sensing_dark[15] = 0x40;
+  sensing_dark = sign_dc92(sensing_dark);
+  feed(wf, wf_uart, sensing_lit);
+  feed(wf, wf_uart, sensing_dark);
+  feed(wf, wf_uart, sensing_lit);
+  assert(wf_status.state == "Running" && wf_stage.state == "None");
+  feed(wf, wf_uart, sensing_dark);
+  assert(wf_status.state == "Running" && wf_stage.state == "None");
+  feed(wf, wf_uart, completed);
+  assert(wf_status.state == "Off" && wf_stage.state == "None");
+
+  // Multi-program LEDs with "0" on byte 15 is not a completion frame.
+  auto multi_prog_zero = door_unlocked;
+  multi_prog_zero[12] = 0x80;
+  multi_prog_zero[14] = 0x80;
+  feed(wf, wf_uart, sign_dc92(multi_prog_zero));
   assert(wf_status.state == "Unknown");
 
   std::puts("PASS: component runtime tests");

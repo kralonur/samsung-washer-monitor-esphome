@@ -33,6 +33,7 @@ MODELS = {
 CONF_SECONDARY_UART_ID = "secondary_uart_id"
 
 CONF_CYCLE_STATUS = "cycle_status"
+CONF_CYCLE_STAGE = "cycle_stage"
 CONF_PROGRAM_INDICATOR = "program_indicator"
 CONF_TEMPERATURE_SELECTION = "temperature_selection"
 CONF_SPIN_SELECTION = "spin_selection"
@@ -47,6 +48,8 @@ CONF_UART_LINK_ACTIVE = "uart_link_active"
 CONF_BUBBLE_SOAK_INDICATOR = "bubble_soak_indicator"
 CONF_EASY_IRON_INDICATOR = "easy_iron_indicator"
 CONF_DOOR_LOCK_INDICATOR = "door_lock_indicator"
+CONF_ADD_GARMENT_INDICATOR = "add_garment_indicator"
+CONF_SELF_CLEAN_INDICATOR = "self_clean_indicator"
 CONF_CHILD_LOCK_INDICATOR = "child_lock_indicator"
 CONF_STEAM_INDICATOR = "steam_indicator"
 CONF_PRE_SOAK_INDICATOR = "pre_soak_indicator"
@@ -62,7 +65,10 @@ MODEL_BAUD_RATES = {
 }
 MODEL_UNSUPPORTED = {
     "DC92-01950B": (
+        CONF_CYCLE_STAGE,
         CONF_SOIL_SELECTION,
+        CONF_ADD_GARMENT_INDICATOR,
+        CONF_SELF_CLEAN_INDICATOR,
         CONF_CHILD_LOCK_INDICATOR,
         CONF_STEAM_INDICATOR,
         CONF_PRE_SOAK_INDICATOR,
@@ -79,6 +85,7 @@ MODEL_UNSUPPORTED = {
 
 TEXT_SENSORS = (
     (CONF_CYCLE_STATUS, "set_cycle_status_text_sensor"),
+    (CONF_CYCLE_STAGE, "set_cycle_stage_text_sensor"),
     (CONF_PROGRAM_INDICATOR, "set_program_indicator_text_sensor"),
     (CONF_TEMPERATURE_SELECTION, "set_temperature_selection_text_sensor"),
     (CONF_SPIN_SELECTION, "set_spin_selection_text_sensor"),
@@ -94,6 +101,8 @@ BINARY_SENSORS = (
     (CONF_BUBBLE_SOAK_INDICATOR, "set_bubble_indicator_binary_sensor"),
     (CONF_EASY_IRON_INDICATOR, "set_iron_indicator_binary_sensor"),
     (CONF_DOOR_LOCK_INDICATOR, "set_lock_indicator_binary_sensor"),
+    (CONF_ADD_GARMENT_INDICATOR, "set_add_garment_indicator_binary_sensor"),
+    (CONF_SELF_CLEAN_INDICATOR, "set_self_clean_indicator_binary_sensor"),
     (CONF_CHILD_LOCK_INDICATOR, "set_child_lock_indicator_binary_sensor"),
     (CONF_STEAM_INDICATOR, "set_steam_indicator_binary_sensor"),
     (CONF_PRE_SOAK_INDICATOR, "set_pre_soak_indicator_binary_sensor"),
@@ -120,6 +129,9 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_SECONDARY_UART_ID): cv.use_id(uart.UARTComponent),
             cv.Optional(CONF_CYCLE_STATUS): text_sensor.text_sensor_schema(
                 icon="mdi:washing-machine"
+            ),
+            cv.Optional(CONF_CYCLE_STAGE): text_sensor.text_sensor_schema(
+                icon="mdi:progress-clock"
             ),
             cv.Optional(CONF_PROGRAM_INDICATOR): text_sensor.text_sensor_schema(
                 icon="mdi:washing-machine"
@@ -158,6 +170,12 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_DOOR_LOCK_INDICATOR): binary_sensor.binary_sensor_schema(
                 icon="mdi:lock",
                 entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+            ),
+            cv.Optional(CONF_ADD_GARMENT_INDICATOR): binary_sensor.binary_sensor_schema(
+                icon="mdi:tshirt-crew"
+            ),
+            cv.Optional(CONF_SELF_CLEAN_INDICATOR): binary_sensor.binary_sensor_schema(
+                icon="mdi:shimmer"
             ),
             cv.Optional(CONF_CHILD_LOCK_INDICATOR): binary_sensor.binary_sensor_schema(
                 icon="mdi:account-lock"

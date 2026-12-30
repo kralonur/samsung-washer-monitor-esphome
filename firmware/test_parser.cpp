@@ -126,35 +126,133 @@ int main(int argc, char **argv) {
   expect(0, true, "Unknown");
   WasherDc9202395aCycleStatus dc92_cycle;
   assert(std::string(dc92_cycle.status()) == "Unknown");
-  dc92_cycle.feed(true, false, 0x23, 0);
-  assert(std::string(dc92_cycle.status()) == "Unknown"); // Steady light before a blink.
-  dc92_cycle.feed(true, false, 0x23, WasherDc9202395aCycleStatus::kSteadyMs - 1);
-  assert(std::string(dc92_cycle.status()) == "Unknown"); // Not yet started, so not Paused.
-  dc92_cycle.feed(false, false, 0x23, WasherDc9202395aCycleStatus::kSteadyMs);
-  assert(std::string(dc92_cycle.status()) == "Running");
-  dc92_cycle.feed(true, false, 0x23, 2500);
-  assert(std::string(dc92_cycle.status()) == "Running");
-  dc92_cycle.feed(true, false, 0x23, 2500 + WasherDc9202395aCycleStatus::kSteadyMs - 1);
-  assert(std::string(dc92_cycle.status()) == "Running"); // The held half of a blink.
-  dc92_cycle.feed(true, false, 0x23, 2500 + WasherDc9202395aCycleStatus::kSteadyMs);
-  assert(std::string(dc92_cycle.status()) == "Paused");
-  dc92_cycle.feed(false, false, 0x23, 5000);
-  assert(std::string(dc92_cycle.status()) == "Running");
-  for (int i = 0; i < 10; ++i) {
-    dc92_cycle.feed(i % 2 == 0, false, 0x23, 5000 + (i + 1) * 500);
-    assert(std::string(dc92_cycle.status()) == "Running");
-  }
-  dc92_cycle.feed(true, true, 0x23, 12000); // Captured Completed frame.
-  assert(std::string(dc92_cycle.status()) == "Completed");
-  dc92_cycle.feed(true, false, 0x23, 12001);
-  assert(std::string(dc92_cycle.status()) == "Unknown"); // Completion does not latch through the next panel.
-  dc92_cycle.feed(true, false, 0x23, 12001 + WasherDc9202395aCycleStatus::kSteadyMs * 3);
-  assert(std::string(dc92_cycle.status()) == "Unknown"); // A steady light is not Paused before a new blink.
-  dc92_cycle.feed(false, true, 0x03, 19000);
-  assert(std::string(dc92_cycle.status()) == "Off");
-  dc92_cycle.feed(true, false, 0x03, 19001); // 0x03 only counts on a blank panel.
+  // A single power-on LED transition (0 -> 1) held steady must not trigger Running or Paused.
+  dc92_cycle.feed(false, false, 0x23, 42, false, false, 0);
   assert(std::string(dc92_cycle.status()) == "Unknown");
-  dc92_cycle.feed(true, true, 0x00, 20000); // Blank, but not a captured Off or Completed frame.
+  dc92_cycle.feed(true, false, 0x23, 42, false, false, 700);
+  assert(std::string(dc92_cycle.status()) == "Unknown");
+  dc92_cycle.feed(true, false, 0x23, 42, false, false, 700 + WasherDc9202395aCycleStatus::kSteadyMs);
+  assert(std::string(dc92_cycle.status()) == "Unknown");
+  // Powering off from idle sends a 2-second blank 0x23 chime frame before 0x03; must report Off, not Completed.
+  dc92_cycle.feed(false, true, 0x23, -1, false, false, 4000);
+  assert(std::string(dc92_cycle.status()) == "Off");
+  dc92_cycle.feed(false, true, 0x03, -1, false, false, 6000);
+  assert(std::string(dc92_cycle.status()) == "Off");
+
+  // Three edges stretched across >= kSteadyMs (500 -> 2000 -> 3500 = 3000 ms span) must stay Unknown.
+  WasherDc9202395aCycleStatus slow_edges;
+  slow_edges.feed(true, false, 0x23, 20, false, false, 0);
+  assert(std::string(slow_edges.status()) == "Unknown");
+  slow_edges.feed(false, false, 0x23, 20, false, false, 500);
+  assert(std::string(slow_edges.status()) == "Unknown");
+  slow_edges.feed(true, false, 0x23, 20, false, false, 2000);
+  assert(std::string(slow_edges.status()) == "Unknown");
+  slow_edges.feed(false, false, 0x23, 20, false, false, 3500);
+  assert(std::string(slow_edges.status()) == "Unknown");
+  slow_edges.feed(false, false, 0x23, 20, false, false, 5500);
+  assert(std::string(slow_edges.status()) == "Unknown");
+
+  // Starting a cycle requires 3 consecutive blink edges within kSteadyMs.
+  dc92_cycle.feed(true, false, 0x33, 20, false, false, 7000);
+  assert(std::string(dc92_cycle.status()) == "Unknown");
+  dc92_cycle.feed(false, false, 0x33, 20, false, false, 7500);
+  assert(std::string(dc92_cycle.status()) == "Unknown");
+  dc92_cycle.feed(true, false, 0x33, 20, false, false, 8000);
+  assert(std::string(dc92_cycle.status()) == "Unknown");
+  dc92_cycle.feed(false, false, 0x33, 20, false, false, 8500);
+  assert(std::string(dc92_cycle.status()) == "Running");
+  dc92_cycle.feed(true, false, 0x33, 20, false, false, 9000);
+  assert(std::string(dc92_cycle.status()) == "Running");
+  dc92_cycle.feed(true, false, 0x33, 20, false, false, 9000 + WasherDc9202395aCycleStatus::kSteadyMs - 1);
+  assert(std::string(dc92_cycle.status()) == "Running"); // The held half of a blink.
+  dc92_cycle.feed(true, false, 0x33, 20, false, false, 9000 + WasherDc9202395aCycleStatus::kSteadyMs);
+  assert(std::string(dc92_cycle.status()) == "Paused");
+
+  // Resuming from Paused also enforces the full 2-second window across all 3 edges.
+  WasherDc9202395aCycleStatus slow_resume = dc92_cycle;
+  slow_resume.feed(false, false, 0x33, 19, false, false, 11500);
+  assert(std::string(slow_resume.status()) == "Paused");
+  slow_resume.feed(true, false, 0x33, 19, false, false, 13000);
+  assert(std::string(slow_resume.status()) == "Paused");
+  slow_resume.feed(false, false, 0x33, 19, false, false, 14500);
+  assert(std::string(slow_resume.status()) == "Paused");
+  slow_resume.feed(false, false, 0x33, 19, false, false, 16500);
+  assert(std::string(slow_resume.status()) == "Paused");
+
+  dc92_cycle.feed(false, false, 0x33, 19, false, false, 12000);
+  assert(std::string(dc92_cycle.status()) == "Paused");
+  dc92_cycle.feed(true, false, 0x33, 19, false, false, 12500);
+  assert(std::string(dc92_cycle.status()) == "Paused");
+  dc92_cycle.feed(false, false, 0x33, 19, false, false, 13000);
+  assert(std::string(dc92_cycle.status()) == "Running");
+
+  // Cancelling mid-cycle (> 2 min left, no End/0 glyph) reports Off rather than Completed.
+  dc92_cycle.feed(false, true, 0x33, -1, false, false, 14000);
+  assert(std::string(dc92_cycle.status()) == "Off");
+
+  // Fresh tracker after a restart or UART timeout still recovers Completed from end_done (single-zero frame).
+  WasherDc9202395aCycleStatus recovered;
+  recovered.feed(true, false, 0x23, 1, false, false, 0);
+  assert(std::string(recovered.status()) == "Unknown");
+  recovered.feed(false, false, 0x23, 0, false, true, 100);
+  assert(std::string(recovered.status()) == "Completed");
+  recovered.feed(false, true, 0x23, -1, false, false, 200);
+  assert(std::string(recovered.status()) == "Completed");
+  recovered.feed(false, true, 0x03, -1, false, false, 2200);
+  assert(std::string(recovered.status()) == "Off");
+
+  // Natural finish reaching <= 2 minutes before blank 0x23/0x33 reports Completed.
+  dc92_cycle.feed(true, false, 0x23, 2, false, false, 15000);
+  dc92_cycle.feed(false, false, 0x23, 2, false, false, 15500);
+  dc92_cycle.feed(true, false, 0x23, 1, false, false, 16000);
+  dc92_cycle.feed(false, false, 0x23, 1, false, false, 16500);
+  assert(std::string(dc92_cycle.status()) == "Running");
+  // Powering off at <= 2 minutes (power_off_blank = true) must report Off rather than Completed.
+  WasherDc9202395aCycleStatus late_cancel = dc92_cycle;
+  late_cancel.feed(false, true, 0x23, -1, false, false, 16600, true);
+  assert(std::string(late_cancel.status()) == "Off");
+  late_cancel.feed(false, true, 0x23, -1, false, false, 16700, false);
+  assert(std::string(late_cancel.status()) == "Off");
+  // Pausing at <= 2 minutes and starting a non-time load-sensing cycle (minutes = -1) must not leak <= 2 minutes.
+  WasherDc9202395aCycleStatus paused_near_end = dc92_cycle;
+  paused_near_end.feed(false, false, 0x23, 1, false, false, 16500 + WasherDc9202395aCycleStatus::kSteadyMs);
+  assert(std::string(paused_near_end.status()) == "Paused");
+  paused_near_end.feed(true, false, 0x23, -1, false, false, 19000);
+  paused_near_end.feed(false, false, 0x23, -1, false, false, 19500);
+  paused_near_end.feed(true, false, 0x23, -1, false, false, 20000);
+  assert(std::string(paused_near_end.status()) == "Running");
+  paused_near_end.feed(false, true, 0x23, -1, false, false, 20500);
+  assert(std::string(paused_near_end.status()) == "Off");
+  // Running at 0:00 (minutes = 0) after reboot before blank 0x23 still completes.
+  WasherDc9202395aCycleStatus zero_min_run;
+  zero_min_run.feed(true, false, 0x23, 0, false, false, 0);
+  zero_min_run.feed(false, false, 0x23, 0, false, false, 500);
+  zero_min_run.feed(true, false, 0x23, 0, false, false, 1000);
+  zero_min_run.feed(false, false, 0x23, 0, false, false, 1500);
+  assert(std::string(zero_min_run.status()) == "Running");
+  zero_min_run.feed(false, true, 0x23, -1, false, false, 2000);
+  assert(std::string(zero_min_run.status()) == "Completed");
+  dc92_cycle.feed(false, true, 0x23, -1, false, false, 17000);
+  assert(std::string(dc92_cycle.status()) == "Completed");
+  dc92_cycle.feed(true, false, 0x23, 42, false, false, 17001);
+  assert(std::string(dc92_cycle.status()) == "Unknown"); // Completion does not latch through the next panel.
+  dc92_cycle.feed(true, false, 0x23, 42, false, false, 17001 + WasherDc9202395aCycleStatus::kSteadyMs * 3);
+  assert(std::string(dc92_cycle.status()) == "Unknown"); // A steady light is not Paused before a new blink.
+
+  // Explicit "End" glyph completes immediately even if remaining time jumped down from > 2 minutes.
+  dc92_cycle.feed(false, false, 0x23, 15, false, false, 25000);
+  dc92_cycle.feed(true, false, 0x23, 15, false, false, 25500);
+  dc92_cycle.feed(false, false, 0x23, 15, false, false, 26000);
+  assert(std::string(dc92_cycle.status()) == "Running");
+  dc92_cycle.feed(false, false, 0x23, -1, true, false, 27000);
+  assert(std::string(dc92_cycle.status()) == "Completed");
+  dc92_cycle.feed(false, true, 0x23, -1, false, false, 28000); // Blank chime after End stays Completed.
+  assert(std::string(dc92_cycle.status()) == "Completed");
+  dc92_cycle.feed(false, true, 0x03, -1, false, false, 30000);
+  assert(std::string(dc92_cycle.status()) == "Off");
+  dc92_cycle.feed(true, false, 0x03, 42, false, false, 30001); // 0x03 only counts on a blank panel.
+  assert(std::string(dc92_cycle.status()) == "Unknown");
+  dc92_cycle.feed(true, true, 0x00, -1, false, false, 31000); // Blank, but not a captured Off or Completed frame.
   assert(std::string(dc92_cycle.status()) == "Unknown");
   dc92_cycle.reset();
   assert(std::string(dc92_cycle.status()) == "Unknown");
@@ -286,9 +384,18 @@ int main(int argc, char **argv) {
   };
   const auto completed = decode_hex("5AA5C00000000000000000000000000000000000000000FF0000000000230054D2");
   const auto powered_off = decode_hex("5AA5C00000000000000000000000000000000000000000FF000000000003005234");
+  const auto spin_cancel_chime = decode_hex("5AA5C00000000000000000000000000000020000000000FF030000000023007A92");
+  const auto spin_cancel_coast = decode_hex("5AA5C00000000000000000000000000000020000000000FF00000000002300A210");
   const auto spin_lit = decode_hex("5AA5C000001E0040000000000006800600800000000000FF00000000002300AF44");
+  const auto spin_dark = decode_hex("5AA5C000001E0000000000000006000600000000000000FF00000000002300195F");
   assert(washer_dc92_02395a_panel_blank(completed.data()) && completed[29] == 0x23);
+  assert(!washer_dc92_02395a_is_power_off_blank(completed.data()));
   assert(washer_dc92_02395a_panel_blank(powered_off.data()) && powered_off[29] == 0x03);
+  assert(washer_dc92_02395a_panel_blank(spin_cancel_coast.data()) && spin_cancel_coast[29] == 0x23);
+  assert(!washer_dc92_02395a_panel_blank(spin_cancel_coast.data(), false));
+  assert(washer_dc92_02395a_is_power_off_blank(spin_cancel_chime.data(), false));
+  assert(washer_dc92_02395a_is_power_off_blank(spin_cancel_coast.data(), true));
+  assert(!washer_dc92_02395a_is_power_off_blank(spin_cancel_coast.data(), false));
   assert(!washer_dc92_02395a_panel_blank(spin_lit.data()) && (spin_lit[7] & 0x40));
   WasherParser dc92_parser(33);
   WasherParser old_parser(32);
@@ -310,5 +417,29 @@ int main(int argc, char **argv) {
   }
   assert(dc92_frames == 21);
   assert(old_frames == 0); // A 32-byte parser must not accept these frames.
+
+  assert(washer_dc92_02395a_is_end_display(0x79, 0x54, 0x5e));
+  assert(!washer_dc92_02395a_is_end_display(0x00, 0x66, 0x5b));
+  const auto zero_done_frame = decode_hex("5AA5C00000000000000000000000003F00020000000000FF00000000002300BE14");
+  assert(washer_dc92_02395a_is_zero_done(zero_done_frame.data()));
+  auto two_programs_zero = zero_done_frame;
+  two_programs_zero[12] = 0x80;
+  two_programs_zero[14] = 0x80;
+  assert(!washer_dc92_02395a_is_zero_done(two_programs_zero.data()));
+  const auto wash_idle = decode_hex("5AA5C018001E005C0100010001E680ED00800000000000FF000000000023007A99");
+  const auto wash_r0 = decode_hex("5AA5C000001E005C0100010001CF806D00800000000000FF00000000002300DBEA");
+  const auto wash_blink_on = decode_hex("5AA5C018001E005C0000000001E6808600830000000000FF000000000023007433");
+  const auto wash_blink_off = decode_hex("5AA5C018001E001C000000000166008600830000000000FF000000000023007249");
+  assert(std::string(washer_dc92_02395a_stage(wash_idle.data(), "Unknown", "None")) == "Wash >> Rinse >> Spin");
+  assert(std::string(washer_dc92_02395a_stage(wash_blink_off.data(), "Unknown", "Wash >> Rinse >> Spin")) ==
+         "Wash >> Rinse >> Spin");
+  assert(std::string(washer_dc92_02395a_stage(wash_r0.data(), "Unknown", "None")) == "Wash >> Spin");
+  assert(std::string(washer_dc92_02395a_stage(wash_blink_on.data(), "Running", "Wash >> Rinse >> Spin")) == "Wash");
+  assert(std::string(washer_dc92_02395a_stage(wash_blink_off.data(), "Running", "Wash")) == "Wash");
+  assert(std::string(washer_dc92_02395a_stage(spin_lit.data(), "Running", "Rinse")) == "Spin");
+  assert(std::string(washer_dc92_02395a_stage(spin_dark.data(), "Running", "Spin")) == "Spin");
+  assert(std::string(washer_dc92_02395a_stage(spin_dark.data(), "Running", "None")) == "None");
+  assert(std::string(washer_dc92_02395a_stage(completed.data(), "Completed", "Spin")) == "None");
+
   std::cout << found << " frames validated\n";
 }

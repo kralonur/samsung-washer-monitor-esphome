@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 #include <functional>
 
@@ -93,56 +94,127 @@ class WasherCycleStatus {
 };
 
 // DC92-02395A has no cycle event byte. Bit 6 of byte 7 blinks while running and
-// holds steady while the machine is on. Off and Completed are the captured blank
-// frames: byte 29 is 0x03 for Off and 0x23 for Completed. A steady light is
-// Unknown until a blink is seen, since a cycle that has not started looks the
-// same as a pause. A blink that then holds still for two seconds is Paused.
+// holds steady while idle or paused. Requiring 3 consecutive blink edges within
+// kSteadyMs prevents single power-on / power-off LED transitions from pulsing
+// Running -> Paused. On blank frames, byte 29 (masked with 0x2f so 0x13/0x33
+// behave like 0x03/0x23) is 0x03 for Off and 0x23 during either cycle completion
+// or the 2-second power-off chime; completion is only reported when a running
+// cycle reached <= 2 minutes remaining or showed End / 0.
 class WasherDc9202395aCycleStatus {
  public:
   static constexpr uint32_t kSteadyMs = 2000;
+  static constexpr uint8_t kStartEdges = 3;
   void reset() { *this = WasherDc9202395aCycleStatus(); }
   const char *status() const { return state_; }
-  void feed(bool status_lit, bool panel_blank, uint8_t power, uint32_t now) {
-    if (panel_blank && (power == 0x03 || power == 0x23)) {
-      state_ = power == 0x03 ? "Off" : "Completed";
+  void feed(bool status_lit, bool panel_blank, uint8_t power, int minutes, bool end_glyph, bool end_done,
+            uint32_t now, bool power_off_blank = false) {
+    const uint8_t pwr = power & 0x2f;
+    if (panel_blank && (pwr == 0x03 || pwr == 0x23)) {
+      if (pwr == 0x03 || power_off_blank) {
+        state_ = "Off";
+        completed_ = false;
+      } else if (completed_ || (running_ && last_running_minutes_ >= 0 && last_running_minutes_ <= 2)) {
+        state_ = "Completed";
+        completed_ = true;
+      } else {
+        state_ = "Off";
+        completed_ = false;
+      }
       seen_ = false;
       running_ = false;
+      edges_ = 0;
+      last_running_minutes_ = -1;
       return;
     }
+    if (end_glyph || end_done) {
+      state_ = "Completed";
+      completed_ = true;
+      running_ = false;
+      seen_ = false;
+      edges_ = 0;
+      last_running_minutes_ = -1;
+      return;
+    }
+    completed_ = false;
     if (!seen_) {
       seen_ = true;
       lit_ = status_lit;
       changed_ms_ = now;
       running_ = false;
+      edges_ = 0;
       state_ = "Unknown";
       return;
     }
     if (status_lit != lit_) {
+      if (!running_) {
+        if (edges_ > 0 && now - changed_ms_ >= kSteadyMs) {
+          edges_ = 0;
+        }
+        if (edges_ == 0) {
+          first_edge_ms_ = now;
+          prev_edge_ms_ = now;
+          edges_ = 1;
+        } else if (edges_ == 1) {
+          prev_edge_ms_ = now;
+          edges_ = 2;
+        } else if (now - first_edge_ms_ < kSteadyMs) {
+          edges_ = 3;
+          running_ = true;
+          state_ = "Running";
+        } else {
+          first_edge_ms_ = prev_edge_ms_;
+          prev_edge_ms_ = now;
+          edges_ = 2;
+        }
+      }
       lit_ = status_lit;
       changed_ms_ = now;
-      running_ = true;
-      state_ = "Running";
+      if (running_) {
+        last_running_minutes_ = minutes;
+      }
       return;
     }
-    if (running_ && now - changed_ms_ >= kSteadyMs) {
-      running_ = false;
-      state_ = "Paused";
+    if (running_) {
+      last_running_minutes_ = minutes;
+      if (now - changed_ms_ >= kSteadyMs) {
+        running_ = false;
+        edges_ = 0;
+        last_running_minutes_ = -1;
+        state_ = "Paused";
+      }
+    } else if (edges_ > 0 && now - changed_ms_ >= kSteadyMs) {
+      edges_ = 0;
     }
   }
  private:
   bool seen_ = false;
   bool lit_ = false;
   bool running_ = false;
+  bool completed_ = false;
+  uint8_t edges_ = 0;
+  int last_running_minutes_ = -1;
   uint32_t changed_ms_ = 0;
+  uint32_t first_edge_ms_ = 0;
+  uint32_t prev_edge_ms_ = 0;
   const char *state_ = "Unknown";
 };
 
-// Bytes 3 through 22 hold the panel lights and digits. Both captured
-// Off and Completed frames leave that range clear.
-inline bool washer_dc92_02395a_panel_blank(const uint8_t *frame) {
-  for (int i = 3; i <= 22; ++i)
-    if (frame[i] != 0) return false;
+// Bytes 3 through 22 hold the panel lights and digits. Captured Off and Completed
+// frames leave that range clear, except byte 17 bit 1 (0x02, door lock), which stays
+// lit while a spinning drum brakes to a stop before unlocking after Power is pressed.
+inline bool washer_dc92_02395a_panel_blank(const uint8_t *frame, bool ignore_door_lock = true) {
+  for (int i = 3; i <= 22; ++i) {
+    const uint8_t value = (i == 17 && ignore_door_lock) ? uint8_t(frame[i] & ~0x02) : frame[i];
+    if (value != 0) return false;
+  }
   return true;
+}
+
+// A blank 0x23 frame with the power-off chime (byte 24 = 0x03) or a still-locked
+// washer door (byte 17 bit 1 = 0x02 while coasting to a stop) is a manual power-off
+// rather than an end-of-cycle completion frame.
+inline bool washer_dc92_02395a_is_power_off_blank(const uint8_t *frame, bool has_door_lock = true) {
+  return frame[24] == 0x03 || (has_door_lock && (frame[17] & 0x02) != 0);
 }
 
 inline const char *washer_option(uint8_t indicators) {
@@ -305,4 +377,67 @@ inline int washer_delay_hours(uint8_t tens_glyph, uint8_t ones_glyph, uint8_t su
   if (tens < 0 || ones < 0) return -1;
   int hours = tens * 10 + ones;
   return hours >= 1 && hours <= 24 ? hours : -1;
+}
+
+// Seven-segment "End" at cycle completion: E (0x79), n/N (0x54 or 0x37), d/D (0x5e or 0x3f).
+inline bool washer_dc92_02395a_is_end_display(uint8_t b11, uint8_t b13, uint8_t b15) {
+  const uint8_t d1 = b11 & 0x7f;
+  const uint8_t d2 = b13 & 0x7f;
+  const uint8_t d3 = b15 & 0x7f;
+  return d1 == 0x79 && (d2 == 0x54 || d2 == 0x37) && (d3 == 0x5e || d3 == 0x3f);
+}
+
+// DC92-02395A completion frame before blanking: single "0" on byte 15 with status, program, stage and bars off.
+inline bool washer_dc92_02395a_is_zero_done(const uint8_t *p) {
+  return (p[11] & 0x7f) == 0 && p[13] == 0 && p[15] == 0x3f && (p[7] & 0x40) == 0 && (p[17] & 0x80) == 0 &&
+         washer_dc92_02395a_temperature(p[4], p[6], p[8], p[10], p[12]) == 0 &&
+         ((p[6] | p[8] | p[10] | p[12] | p[14]) & 0xc0) == 0 && (p[3] & 0x1f) == 0 && (p[5] & 0x1f) == 0 &&
+         (p[7] & 0x1f) == 0;
+}
+
+inline bool washer_stage_has_value(const char *stage) {
+  if (stage == nullptr) return false;
+  std::string_view sv(stage);
+  return !sv.empty() && sv != "None";
+}
+
+// Washer stage LEDs (DC92-02395A): byte 13 bit 7 = Wash >>, byte 15 bit 7 = Rinse >>, byte 17 bit 7 = Spin.
+inline const char *washer_dc92_02395a_stage(const uint8_t *p, const char *cycle_status, const char *prev_stage) {
+  const bool active = cycle_status != nullptr &&
+                      (std::string_view(cycle_status) == "Running" || std::string_view(cycle_status) == "Paused");
+  if (cycle_status != nullptr &&
+      (std::string_view(cycle_status) == "Off" || std::string_view(cycle_status) == "Completed")) {
+    return "None";
+  }
+  const bool wash = (p[13] & 0x80) != 0;
+  const bool rinse = (p[15] & 0x80) != 0;
+  const bool spin = (p[17] & 0x80) != 0;
+  if (!active) {
+    // Hold prior preview across the first dark blink edge after pressing Start (before 3 edges confirm Running).
+    if ((p[7] & 0x40) == 0 && washer_stage_has_value(prev_stage)) return prev_stage;
+    if (wash && rinse && spin) return "Wash >> Rinse >> Spin";
+    if (wash && rinse) return "Wash >> Rinse";
+    if (wash && spin) return "Wash >> Spin";
+    if (rinse && spin) return "Rinse >> Spin";
+    if (wash) return "Wash";
+    if (rinse) return "Rinse";
+    if (spin) return "Spin";
+    return "None";
+  }
+  if ((p[7] & 0x40) != 0) {
+    if (wash) return "Wash";
+    if (rinse) return "Rinse";
+    if (spin) return "Spin";
+    return "None";
+  }
+  // Dark half of blink while Running: hold active single stage (normalizing any prior preview string).
+  if (prev_stage != nullptr) {
+    std::string_view sv(prev_stage);
+    if (sv.rfind("Wash", 0) == 0) return "Wash";
+    if (sv.rfind("Rinse", 0) == 0) return "Rinse";
+    if (sv.rfind("Spin", 0) == 0) return "Spin";
+  }
+  if (rinse) return "Wash";
+  if (spin) return "Rinse";
+  return "None";
 }
