@@ -549,5 +549,5 @@ inline const char *washer_dc92_02401a_stage(const uint8_t *p, const char *cycle_
     if (sv.rfind("Drying", 0) == 0) return "Drying";
     if (sv.rfind("Cooling", 0) == 0) return "Cooling";
   }
-  return cooling ? "Drying" : "Cooling";
+  return cooling ? "Drying" : "None";
 }

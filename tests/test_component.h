@@ -651,12 +651,13 @@ inline void run() {
   TestUART fresh_dr_uart;
   SamsungWasherComponent fresh_dryer;
   text_sensor::TextSensor fresh_dr_status, fresh_dr_stage;
-  binary_sensor::BinarySensor fresh_dr_wp;
+  binary_sensor::BinarySensor fresh_dr_wp, fresh_dr_filter;
   fresh_dryer.set_uart_parent(&fresh_dr_uart);
   fresh_dryer.set_model(WasherModel::DC92_02401A);
   fresh_dryer.set_cycle_status_text_sensor(&fresh_dr_status);
   fresh_dryer.set_cycle_stage_text_sensor(&fresh_dr_stage);
   fresh_dryer.set_wrinkle_prevent_indicator_binary_sensor(&fresh_dr_wp);
+  fresh_dryer.set_filter_check_indicator_binary_sensor(&fresh_dr_filter);
   feed(fresh_dryer, fresh_dr_uart, dr_wp_dark);
   assert(fresh_dr_status.state == "Completed" && fresh_dr_stage.state == "None" && !fresh_dr_wp.state);
   delay(600);
@@ -668,6 +669,43 @@ inline void run() {
   feed(fresh_dryer, fresh_dr_uart, completed);
   assert(fresh_dr_status.state == "Completed" && fresh_dr_stage.state == "None" && !fresh_dr_wp.state);
   feed(fresh_dryer, fresh_dr_uart, powered_off);
+  assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None");
+  // On DC92-02401A, byte 17 bit 1 (0x02) is Filter Check rather than Door Lock, so it is not a blank panel.
+  feed(fresh_dryer, fresh_dr_uart, spin_cancel_coast);
+  assert(fresh_dr_status.state == "Unknown" && fresh_dr_filter.state);
+
+  // Blinking stage-less dryer display ("dC") stays None on both halves, and Power cancel (byte 24 = 0x03) at 0:01 is Off.
+  auto dr_dc_lit = dr_dc_error;
+  dr_dc_lit[7] |= 0x40;
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_dc_lit));
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_dc_error));
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_dc_lit));
+  assert(fresh_dr_status.state == "Running" && fresh_dr_stage.state == "None");
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_dc_error));
+  assert(fresh_dr_status.state == "Running" && fresh_dr_stage.state == "None");
+  auto dr_1m = dr_air_fluff;
+  dr_1m[13] = 0x00;
+  dr_1m[15] = 0x86; // 0:01 with Cooling LED lit
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_1m));
+  assert(fresh_dr_status.state == "Running" && fresh_dr_stage.state == "Cooling");
+  auto dr_power_off_chime = completed;
+  dr_power_off_chime[24] = 0x03;
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_power_off_chime));
+  assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None");
+  feed(fresh_dryer, fresh_dr_uart, completed);
+  assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None");
+
+  // Even on a muted dryer (byte 24 = 0x00), a non-time "dC" error replacing 0:01 clears last_running_minutes_ so cancel is Off.
+  auto dr_1m_dark = dr_1m;
+  dr_1m_dark[7] &= ~0x40;
+  dr_1m_dark[15] &= ~0x80;
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_1m));
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_1m_dark));
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_1m));
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_1m_dark));
+  assert(fresh_dr_status.state == "Running" && fresh_dr_stage.state == "Cooling");
+  feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_dc_error));
+  feed(fresh_dryer, fresh_dr_uart, completed);
   assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None");
 
   std::puts("PASS: component runtime tests");

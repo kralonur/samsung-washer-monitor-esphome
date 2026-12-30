@@ -478,6 +478,10 @@ int main(int argc, char **argv) {
   assert(!washer_dc92_02401a_is_wrinkle_prevent_done(dryer_wp_dark.data()));
   assert(!washer_dc92_02401a_is_wrinkle_prevent_done(dryer_dc_error.data()));
   assert(!washer_dc92_02395a_is_zero_done(dryer_dc_error.data()));
+  auto two_programs_wp = dryer_wp_lit;
+  two_programs_wp[12] = 0x80;
+  two_programs_wp[14] = 0x80;
+  assert(!washer_dc92_02401a_is_wrinkle_prevent_done(two_programs_wp.data()));
   auto dryer_blink_off = dryer_normal;
   dryer_blink_off[7] &= ~0x40;
   dryer_blink_off[13] &= ~0x80; // Drying blinked off while Cooling stays solid on Blink 1.
@@ -488,6 +492,8 @@ int main(int argc, char **argv) {
   assert(std::string(washer_dc92_02401a_stage(dryer_air_fluff.data(), "Unknown", "None")) == "Cooling");
   assert(std::string(washer_dc92_02401a_stage(dryer_normal.data(), "Running", "Drying >> Cooling")) == "Drying");
   assert(std::string(washer_dc92_02401a_stage(dryer_air_fluff.data(), "Running", "Drying")) == "Cooling");
+  assert(std::string(washer_dc92_02401a_stage(dryer_dc_error.data(), "Running", "Cooling")) == "Cooling");
+  assert(std::string(washer_dc92_02401a_stage(dryer_dc_error.data(), "Running", "None")) == "None");
   assert(std::string(washer_dc92_02401a_stage(dryer_wp_lit.data(), "Completed", "Cooling", true)) == "Wrinkle Prevent");
   assert(std::string(washer_dc92_02401a_stage(dryer_wp_dark.data(), "Completed", "Wrinkle Prevent", true)) ==
          "Wrinkle Prevent");
