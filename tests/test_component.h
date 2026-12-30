@@ -565,6 +565,37 @@ inline void run() {
   feed(t6000, t6000_uart, steam_on); // Byte 5 bit 6 set -> Alarm Off LED lit -> alarm false.
   assert(!t6000_alarm.state);
 
+  // Captured WF45T6000AW dC (Start pressed with the door open): the code flashes at 1 Hz, with all three digits
+  // dark in between, until the washer is turned off.
+  TestUART dc_uart;
+  SamsungWasherComponent dc_washer;
+  text_sensor::TextSensor dc_display;
+  dc_washer.set_uart_parent(&dc_uart);
+  dc_washer.set_model(WasherModel::DC92_02392H);
+  dc_washer.set_displayed_time_text_sensor(&dc_display);
+  const auto dc_lit = wf_hex("5AA5C018001E005C0100010001DE80B900820000000000FF0000000000230055E4");
+  const auto dc_dark = wf_hex("5AA5C018001E005C010001000180808000800000000000FF000000000023008772");
+  feed(dc_washer, dc_uart, dc_lit);
+  assert(dc_display.state == "dC");
+  delay(500);
+  feed(dc_washer, dc_uart, dc_dark);
+  assert(dc_display.state == "dC");
+  feed(dc_washer, dc_uart, dc_lit);
+  delay(1100);
+  feed(dc_washer, dc_uart, dc_dark);  // Dark for over a second: no longer the flashing code.
+  assert(dc_display.state == "Unknown / non-time display");
+  feed(dc_washer, dc_uart, dc_lit);
+  assert(dc_display.state == "dC");
+  feed(dc_washer, dc_uart, temperature_1);  // Time display clears held text so a subsequent blank frame does not echo "48".
+  assert(dc_display.state == "0:48");
+  delay(200);
+  feed(dc_washer, dc_uart, dc_dark);
+  assert(dc_display.state == "Unknown / non-time display");
+  feed(dc_washer, dc_uart, dc_lit);
+  assert(dc_display.state == "dC");
+  feed(dc_washer, dc_uart, powered_off);  // Powering off clears the held code immediately without waiting 1 s.
+  assert(dc_display.state == "Unknown / non-time display");
+
   // DC92-02401A (DVE45T6000W dryer): native dryer programs, columns, indicators and stages.
   TestUART dryer_uart;
   SamsungWasherComponent dryer;
@@ -661,7 +692,7 @@ inline void run() {
   dr_dc_error[15] = 0x39; // C
   feed(dryer, dryer_uart, sign_dc92(dr_dc_error));
   assert(dr_status.state == "Running" && dr_stage.state == "Drying");
-  assert(dr_display.state == "Unknown / non-time display");
+  assert(dr_display.state == "dC");
 
   // Captured post-cycle Wrinkle Prevent frames from DVE45T6000W (DC92-02401A):
   // displays single "0" (0x3F on byte 15) while blinking byte 7 between 0x10 (400 ms) and 0x00 (600 ms).
