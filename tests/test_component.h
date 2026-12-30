@@ -465,6 +465,66 @@ inline void run() {
   feed(wf, wf_uart, powered_off);
   assert(wf_status.state == "Off" && wf_stage.state == "None" && !wf_lock.state);
 
+  // Cancelling with Power at 0:01 remaining (chime or muted coast-down with door lock lit) must report Off, not Completed.
+  auto spin_1m_locked = spin_1m_dark;
+  spin_1m_locked[17] = 0x02;
+  spin_1m_locked = sign_dc92(spin_1m_locked);
+  feed(wf, wf_uart, spin_1m_locked);
+  feed(wf, wf_uart, spin_1m_lit);
+  feed(wf, wf_uart, spin_1m_locked);
+  feed(wf, wf_uart, spin_1m_lit);
+  assert(wf_status.state == "Running" && wf_display.state == "0:01");
+  feed(wf, wf_uart, spin_cancel_chime);
+  assert(wf_status.state == "Off" && wf_stage.state == "None" && wf_lock.state);
+  feed(wf, wf_uart, spin_cancel_coast);
+  assert(wf_status.state == "Off" && wf_stage.state == "None" && wf_lock.state);
+  feed(wf, wf_uart, powered_off);
+  assert(wf_status.state == "Off" && !wf_lock.state);
+
+  // Muted cancel at 0:01 (byte 24 = 0x00, door lock still lit on blank frame) also reports Off.
+  feed(wf, wf_uart, spin_1m_locked);
+  feed(wf, wf_uart, spin_1m_lit);
+  feed(wf, wf_uart, spin_1m_locked);
+  feed(wf, wf_uart, spin_1m_lit);
+  assert(wf_status.state == "Running" && wf_display.state == "0:01");
+  feed(wf, wf_uart, spin_cancel_coast);
+  assert(wf_status.state == "Off" && wf_stage.state == "None" && wf_lock.state);
+  feed(wf, wf_uart, powered_off);
+
+  // Pausing at 0:01, switching to a non-time load-sensing cycle with stage LEDs dark, and cancelling:
+  // stage must stay None on both blink halves (no 1 Hz Spin flap) and stale 0:01 must not trigger Completed.
+  feed(wf, wf_uart, spin_1m_lit);
+  feed(wf, wf_uart, spin_1m_dark);
+  feed(wf, wf_uart, spin_1m_lit);
+  feed(wf, wf_uart, spin_1m_dark);
+  assert(wf_status.state == "Running" && wf_display.state == "0:01");
+  delay(2100);
+  feed(wf, wf_uart, spin_1m_dark);
+  assert(wf_status.state == "Paused");
+  auto sensing_lit = completed;
+  sensing_lit[7] = 0x40;
+  sensing_lit[14] = 0x80;
+  sensing_lit[15] = 0x40; // Non-time dash segment, no stage bits set.
+  sensing_lit = sign_dc92(sensing_lit);
+  auto sensing_dark = completed;
+  sensing_dark[15] = 0x40;
+  sensing_dark = sign_dc92(sensing_dark);
+  feed(wf, wf_uart, sensing_lit);
+  feed(wf, wf_uart, sensing_dark);
+  feed(wf, wf_uart, sensing_lit);
+  assert(wf_status.state == "Running" && wf_stage.state == "None");
+  feed(wf, wf_uart, sensing_dark);
+  assert(wf_status.state == "Running" && wf_stage.state == "None");
+  feed(wf, wf_uart, completed);
+  assert(wf_status.state == "Off" && wf_stage.state == "None");
+
+  // Multi-program LEDs with "0" on byte 15 is not a completion frame.
+  auto multi_prog_zero = door_unlocked;
+  multi_prog_zero[12] = 0x80;
+  multi_prog_zero[14] = 0x80;
+  feed(wf, wf_uart, sign_dc92(multi_prog_zero));
+  assert(wf_status.state == "Unknown");
+
   std::puts("PASS: component runtime tests");
   std::exit(0);
 }

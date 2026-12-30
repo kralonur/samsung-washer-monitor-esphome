@@ -107,10 +107,10 @@ class WasherDc9202395aCycleStatus {
   void reset() { *this = WasherDc9202395aCycleStatus(); }
   const char *status() const { return state_; }
   void feed(bool status_lit, bool panel_blank, uint8_t power, int minutes, bool end_glyph, bool end_done,
-            uint32_t now) {
+            uint32_t now, bool power_off_blank = false) {
     const uint8_t pwr = power & 0x2f;
     if (panel_blank && (pwr == 0x03 || pwr == 0x23)) {
-      if (pwr == 0x03) {
+      if (pwr == 0x03 || power_off_blank) {
         state_ = "Off";
         completed_ = false;
       } else if (completed_ || (running_ && last_running_minutes_ >= 0 && last_running_minutes_ <= 2)) {
@@ -169,18 +169,17 @@ class WasherDc9202395aCycleStatus {
       }
       lit_ = status_lit;
       changed_ms_ = now;
-      if (running_ && minutes > 0) {
+      if (running_) {
         last_running_minutes_ = minutes;
       }
       return;
     }
     if (running_) {
-      if (minutes > 0) {
-        last_running_minutes_ = minutes;
-      }
+      last_running_minutes_ = minutes;
       if (now - changed_ms_ >= kSteadyMs) {
         running_ = false;
         edges_ = 0;
+        last_running_minutes_ = -1;
         state_ = "Paused";
       }
     } else if (edges_ > 0 && now - changed_ms_ >= kSteadyMs) {
@@ -209,6 +208,13 @@ inline bool washer_dc92_02395a_panel_blank(const uint8_t *frame, bool ignore_doo
     if (value != 0) return false;
   }
   return true;
+}
+
+// A blank 0x23 frame with the power-off chime (byte 24 = 0x03) or a still-locked
+// washer door (byte 17 bit 1 = 0x02 while coasting to a stop) is a manual power-off
+// rather than an end-of-cycle completion frame.
+inline bool washer_dc92_02395a_is_power_off_blank(const uint8_t *frame, bool has_door_lock = true) {
+  return frame[24] == 0x03 || (has_door_lock && (frame[17] & 0x02) != 0);
 }
 
 inline const char *washer_option(uint8_t indicators) {
@@ -385,8 +391,8 @@ inline bool washer_dc92_02395a_is_end_display(uint8_t b11, uint8_t b13, uint8_t 
 inline bool washer_dc92_02395a_is_zero_done(const uint8_t *p) {
   return (p[11] & 0x7f) == 0 && p[13] == 0 && p[15] == 0x3f && (p[7] & 0x40) == 0 && (p[17] & 0x80) == 0 &&
          washer_dc92_02395a_temperature(p[4], p[6], p[8], p[10], p[12]) == 0 &&
-         washer_dc92_02395a_program(p[6], p[8], p[10], p[12], p[14]) == nullptr && (p[3] & 0x1f) == 0 &&
-         (p[5] & 0x1f) == 0 && (p[7] & 0x1f) == 0;
+         ((p[6] | p[8] | p[10] | p[12] | p[14]) & 0xc0) == 0 && (p[3] & 0x1f) == 0 && (p[5] & 0x1f) == 0 &&
+         (p[7] & 0x1f) == 0;
 }
 
 inline bool washer_stage_has_value(const char *stage) {
@@ -433,5 +439,5 @@ inline const char *washer_dc92_02395a_stage(const uint8_t *p, const char *cycle_
   }
   if (rinse) return "Wash";
   if (spin) return "Rinse";
-  return "Spin";
+  return "None";
 }

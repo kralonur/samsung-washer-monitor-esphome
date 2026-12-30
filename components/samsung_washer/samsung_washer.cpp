@@ -240,7 +240,8 @@ void SamsungWasherComponent::handle_dc92_02395a_frame_(const std::vector<uint8_t
   const bool zero_done = washer_dc92_02395a_is_zero_done(p.data());
 
   this->dc92_02395a_cycle_tracker_.feed(p[7] & 0x40, washer_dc92_02395a_panel_blank(p.data()), p[29], minutes,
-                                        end_glyph, zero_done, millis());
+                                        end_glyph, zero_done, millis(),
+                                        washer_dc92_02395a_is_power_off_blank(p.data()));
   const char *status = this->dc92_02395a_cycle_tracker_.status();
   publish_text(this->cycle_status_text_sensor_, status);
 

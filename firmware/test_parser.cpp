@@ -207,6 +207,31 @@ int main(int argc, char **argv) {
   dc92_cycle.feed(true, false, 0x23, 1, false, false, 16000);
   dc92_cycle.feed(false, false, 0x23, 1, false, false, 16500);
   assert(std::string(dc92_cycle.status()) == "Running");
+  // Powering off at <= 2 minutes (power_off_blank = true) must report Off rather than Completed.
+  WasherDc9202395aCycleStatus late_cancel = dc92_cycle;
+  late_cancel.feed(false, true, 0x23, -1, false, false, 16600, true);
+  assert(std::string(late_cancel.status()) == "Off");
+  late_cancel.feed(false, true, 0x23, -1, false, false, 16700, false);
+  assert(std::string(late_cancel.status()) == "Off");
+  // Pausing at <= 2 minutes and starting a non-time load-sensing cycle (minutes = -1) must not leak <= 2 minutes.
+  WasherDc9202395aCycleStatus paused_near_end = dc92_cycle;
+  paused_near_end.feed(false, false, 0x23, 1, false, false, 16500 + WasherDc9202395aCycleStatus::kSteadyMs);
+  assert(std::string(paused_near_end.status()) == "Paused");
+  paused_near_end.feed(true, false, 0x23, -1, false, false, 19000);
+  paused_near_end.feed(false, false, 0x23, -1, false, false, 19500);
+  paused_near_end.feed(true, false, 0x23, -1, false, false, 20000);
+  assert(std::string(paused_near_end.status()) == "Running");
+  paused_near_end.feed(false, true, 0x23, -1, false, false, 20500);
+  assert(std::string(paused_near_end.status()) == "Off");
+  // Running at 0:00 (minutes = 0) after reboot before blank 0x23 still completes.
+  WasherDc9202395aCycleStatus zero_min_run;
+  zero_min_run.feed(true, false, 0x23, 0, false, false, 0);
+  zero_min_run.feed(false, false, 0x23, 0, false, false, 500);
+  zero_min_run.feed(true, false, 0x23, 0, false, false, 1000);
+  zero_min_run.feed(false, false, 0x23, 0, false, false, 1500);
+  assert(std::string(zero_min_run.status()) == "Running");
+  zero_min_run.feed(false, true, 0x23, -1, false, false, 2000);
+  assert(std::string(zero_min_run.status()) == "Completed");
   dc92_cycle.feed(false, true, 0x23, -1, false, false, 17000);
   assert(std::string(dc92_cycle.status()) == "Completed");
   dc92_cycle.feed(true, false, 0x23, 42, false, false, 17001);
@@ -359,12 +384,18 @@ int main(int argc, char **argv) {
   };
   const auto completed = decode_hex("5AA5C00000000000000000000000000000000000000000FF0000000000230054D2");
   const auto powered_off = decode_hex("5AA5C00000000000000000000000000000000000000000FF000000000003005234");
+  const auto spin_cancel_chime = decode_hex("5AA5C00000000000000000000000000000020000000000FF030000000023007A92");
   const auto spin_cancel_coast = decode_hex("5AA5C00000000000000000000000000000020000000000FF00000000002300A210");
   const auto spin_lit = decode_hex("5AA5C000001E0040000000000006800600800000000000FF00000000002300AF44");
+  const auto spin_dark = decode_hex("5AA5C000001E0000000000000006000600000000000000FF00000000002300195F");
   assert(washer_dc92_02395a_panel_blank(completed.data()) && completed[29] == 0x23);
+  assert(!washer_dc92_02395a_is_power_off_blank(completed.data()));
   assert(washer_dc92_02395a_panel_blank(powered_off.data()) && powered_off[29] == 0x03);
   assert(washer_dc92_02395a_panel_blank(spin_cancel_coast.data()) && spin_cancel_coast[29] == 0x23);
   assert(!washer_dc92_02395a_panel_blank(spin_cancel_coast.data(), false));
+  assert(washer_dc92_02395a_is_power_off_blank(spin_cancel_chime.data(), false));
+  assert(washer_dc92_02395a_is_power_off_blank(spin_cancel_coast.data(), true));
+  assert(!washer_dc92_02395a_is_power_off_blank(spin_cancel_coast.data(), false));
   assert(!washer_dc92_02395a_panel_blank(spin_lit.data()) && (spin_lit[7] & 0x40));
   WasherParser dc92_parser(33);
   WasherParser old_parser(32);
@@ -391,6 +422,10 @@ int main(int argc, char **argv) {
   assert(!washer_dc92_02395a_is_end_display(0x00, 0x66, 0x5b));
   const auto zero_done_frame = decode_hex("5AA5C00000000000000000000000003F00020000000000FF00000000002300BE14");
   assert(washer_dc92_02395a_is_zero_done(zero_done_frame.data()));
+  auto two_programs_zero = zero_done_frame;
+  two_programs_zero[12] = 0x80;
+  two_programs_zero[14] = 0x80;
+  assert(!washer_dc92_02395a_is_zero_done(two_programs_zero.data()));
   const auto wash_idle = decode_hex("5AA5C018001E005C0100010001E680ED00800000000000FF000000000023007A99");
   const auto wash_r0 = decode_hex("5AA5C000001E005C0100010001CF806D00800000000000FF00000000002300DBEA");
   const auto wash_blink_on = decode_hex("5AA5C018001E005C0000000001E6808600830000000000FF000000000023007433");
@@ -402,6 +437,8 @@ int main(int argc, char **argv) {
   assert(std::string(washer_dc92_02395a_stage(wash_blink_on.data(), "Running", "Wash >> Rinse >> Spin")) == "Wash");
   assert(std::string(washer_dc92_02395a_stage(wash_blink_off.data(), "Running", "Wash")) == "Wash");
   assert(std::string(washer_dc92_02395a_stage(spin_lit.data(), "Running", "Rinse")) == "Spin");
+  assert(std::string(washer_dc92_02395a_stage(spin_dark.data(), "Running", "Spin")) == "Spin");
+  assert(std::string(washer_dc92_02395a_stage(spin_dark.data(), "Running", "None")) == "None");
   assert(std::string(washer_dc92_02395a_stage(completed.data(), "Completed", "Spin")) == "None");
 
   std::cout << found << " frames validated\n";
