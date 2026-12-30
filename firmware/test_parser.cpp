@@ -450,7 +450,17 @@ int main(int argc, char **argv) {
   two_programs_zero[12] = 0x80;
   two_programs_zero[14] = 0x80;
   assert(!washer_dc92_02395a_is_zero_done(two_programs_zero.data()));
+  assert(!washer_dc92_02395a_is_dial_sweep(two_programs_zero.data()));
+  const auto washer_sweep_4 = decode_hex("5AA5C00000008000800000004000400000000000000000FF00000000002300A013");
+  const auto washer_sweep_8 = decode_hex("5AA5C00000008000C000C000C000400000000000000000FF00000000002300DE98");
+  const auto dryer_sweep_2 = decode_hex("5AA5C00000008000000000000000400000000000000000FF00000000002300F2F6");
+  const auto dryer_sweep_10 = decode_hex("5AA5C0000000C000C000C000C000C00000000000000000FF000000000023004180");
+  assert(washer_dc92_02395a_is_dial_sweep(washer_sweep_4.data()));
+  assert(washer_dc92_02395a_is_dial_sweep(washer_sweep_8.data()));
+  assert(washer_dc92_02395a_is_dial_sweep(dryer_sweep_2.data()));
+  assert(washer_dc92_02395a_is_dial_sweep(dryer_sweep_10.data()));
   const auto wash_idle = decode_hex("5AA5C018001E005C0100010001E680ED00800000000000FF000000000023007A99");
+  assert(!washer_dc92_02395a_is_dial_sweep(wash_idle.data()));
   const auto wash_r0 = decode_hex("5AA5C000001E005C0100010001CF806D00800000000000FF00000000002300DBEA");
   const auto wash_blink_on = decode_hex("5AA5C018001E005C0000000001E6808600830000000000FF000000000023007433");
   const auto wash_blink_off = decode_hex("5AA5C018001E001C000000000166008600830000000000FF000000000023007249");

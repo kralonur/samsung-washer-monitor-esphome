@@ -354,6 +354,18 @@ inline void run() {
   assert(wf_child_lock.state && !wf_lock.state && wf_temperature.state == "Hot");
   feed(wf, wf_uart, child_lock_off);
   assert(wf_child_lock.has_state() && !wf_child_lock.state && !wf_lock.state);
+  // Off, Completed, end-of-cycle "0" and power-on dial-sweep frames clear every setting LED; keep Child Lock and chime.
+  auto locked_muted = child_lock_on;
+  locked_muted[7] |= 0x20;
+  feed(wf, wf_uart, sign_dc92(locked_muted));
+  assert(wf_child_lock.state && !wf_alarm.state && wf_temperature.state == "Hot");
+  feed(wf, wf_uart, door_unlocked);
+  feed(wf, wf_uart, wf_hex("5AA5C00000000000000000000000000000000000000000FF000000000003005234"));
+  feed(wf, wf_uart, wf_hex("5AA5C00000008000800000004000400000000000000000FF00000000002300A013"));
+  feed(wf, wf_uart, wf_hex("5AA5C00000008000C000C000C000400000000000000000FF00000000002300DE98"));
+  assert(wf_status.state == "Off" && wf_child_lock.state && !wf_alarm.state);
+  feed(wf, wf_uart, child_lock_off);
+  assert(!wf_child_lock.state && wf_alarm.state);
   const struct {
     const char *hex;
     const char *program;
@@ -646,6 +658,26 @@ inline void run() {
   delay(400);
   feed(dryer, dryer_uart, dr_wp_lit);
   assert(dr_status.state == "Completed" && dr_stage.state == "Wrinkle Prevent" && dr_wp.state);
+  // A muted chime stays muted through Wrinkle Prevent frames, which turn off the sound-off LED.
+  feed(dryer, dryer_uart, dr_delicates_muted);
+  assert(!dr_alarm.state);
+  feed(dryer, dryer_uart, dr_wp_lit);
+  assert(dr_status.state == "Completed" && !dr_alarm.state);
+  // Captured DVE45T6000W power cycle with Child Lock on and the chime muted: the power-off frames and the
+  // power-on dial sweep turn every setting LED off, and the first lit frame after the sweep shows both again.
+  feed(dryer, dryer_uart, wf_hex("5AA5C01E000000400000000001CF80ED000D0000000000FF0000000000230066F8"));
+  assert(dr_child_lock.state && !dr_alarm.state);
+  for (const char *hex : {"5AA5C00000000000000000000000000000000000000000FF0000000000230054D2",
+                          "5AA5C00000000000000000000000000000000000000000FF000000000003005234",
+                          "5AA5C00000008000000000000000400000000000000000FF00000000002300F2F6",
+                          "5AA5C000000080008000C0004000400000000000000000FF000000000023008D89",
+                          "5AA5C00000008000C000C000C000400000000000000000FF00000000002300DE98",
+                          "5AA5C0000000C000C000C000C000C00000000000000000FF000000000023004180"}) {
+    feed(dryer, dryer_uart, wf_hex(hex));
+    assert(dr_status.state == "Off" && dr_child_lock.state && !dr_alarm.state);
+  }
+  feed(dryer, dryer_uart, wf_hex("5AA5C01E000000400100010001E680DB000F0000000000FF0000000000230071E3"));
+  assert(dr_program.state == "Normal" && dr_child_lock.state && !dr_alarm.state);
 
   // Fresh component (or recovery after UART timeout) entering mid-Wrinkle-Prevent without a prior End frame.
   TestUART fresh_dr_uart;

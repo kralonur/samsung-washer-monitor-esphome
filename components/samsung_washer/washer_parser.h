@@ -217,6 +217,21 @@ inline bool washer_dc92_02395a_is_power_off_blank(const uint8_t *frame, bool has
   return frame[24] == 0x03 || (has_door_lock && (frame[17] & 0x02) != 0);
 }
 
+// Power-on ring sweep lights 2 to 10 program LEDs across bytes 6..14 while every other bit in bytes 3..22 is still dark.
+inline bool washer_dc92_02395a_is_dial_sweep(const uint8_t *frame) {
+  int programs_lit = 0;
+  for (int i = 3; i <= 22; ++i) {
+    uint8_t value = frame[i];
+    if (i == 6 || i == 8 || i == 10 || i == 12 || i == 14) {
+      if (value & 0x80) ++programs_lit;
+      if (value & 0x40) ++programs_lit;
+      value &= 0x3f;
+    }
+    if (value != 0) return false;
+  }
+  return programs_lit >= 2;
+}
+
 inline const char *washer_option(uint8_t indicators) {
   switch (indicators & 0x0c) {
     case 0x04: return "Prewash";

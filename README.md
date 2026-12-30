@@ -422,7 +422,7 @@ Byte numbers count from 0 at the `5A` header.
 | Delay indicator | Washers only: On when set | Byte 3 bit 6 |
 | Alarm | On when sound-off LED is dark (`DC92-02395A`: byte 7 bit 5; `DC92-02392H` dedicated Alarm Off button: byte 5 bit 6; `DC92-02401A`: byte 17 bit 3) | Model-specific sound-off bit clear |
 
-Rinse, spin and soil bars fill from bit 4 downward; a pattern that is not a solid bar is `Unknown`. Option, panel-on, Bubble Soak and Easy Iron are not decoded.
+Rinse, spin and soil bars fill from bit 4 downward; a pattern that is not a solid bar is `Unknown`. Option, panel-on, Bubble Soak and Easy Iron are not decoded. Child lock and alarm keep their last value through Off, Completed and power-on dial-sweep frames, which turn off every setting LED.
 
 </details>
 
