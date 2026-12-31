@@ -92,6 +92,8 @@ void SamsungWasherComponent::reset_tracking_() {
   this->blank_pending_ = false;
   this->panel_on_known_ = false;
   this->wrinkle_prevent_active_ = false;
+  this->filter_check_active_ = false;
+  this->delay_light_ = false;
   this->last_stage_ = "None";
   this->cycle_tracker_.reset();
   this->dc92_02395a_cycle_tracker_.reset();
@@ -251,8 +253,8 @@ void SamsungWasherComponent::handle_dc92_02395a_frame_(const std::vector<uint8_t
   }
 
   const bool has_door_lock = this->model_ != WasherModel::DC92_02401A;
-  this->dc92_02395a_cycle_tracker_.feed(p[7] & 0x40, washer_dc92_02395a_panel_blank(p.data(), has_door_lock), p[29],
-                                        minutes, end_glyph, zero_done || wp_lit, now,
+  const bool panel_blank = washer_dc92_02395a_panel_blank(p.data(), has_door_lock);
+  this->dc92_02395a_cycle_tracker_.feed(p[7] & 0x40, panel_blank, p[29], minutes, end_glyph, zero_done || wp_lit, now,
                                         washer_dc92_02395a_is_power_off_blank(p.data(), has_door_lock));
   const char *status = this->dc92_02395a_cycle_tracker_.status();
   publish_text(this->cycle_status_text_sensor_, status);
@@ -289,8 +291,18 @@ void SamsungWasherComponent::handle_dc92_02395a_frame_(const std::vector<uint8_t
     publish_binary(this->eco_dry_indicator_binary_sensor_, p[3] & 0x20);
     publish_binary(this->damp_alert_indicator_binary_sensor_, p[5] & 0x40);
     // Byte 17 dryer icons (left to right): bit 0 = sensor dry, bit 1 = filter check, bit 2 = child lock, bit 3 = sound off.
+    // Filter Check blinks at 1 Hz (~400 ms lit / ~600 ms dark); hold it across the dark half.
+    static constexpr uint32_t kFilterCheckHoldMs = 1500;
+    if (panel_blank) {
+      this->filter_check_active_ = false;
+    } else if ((p[17] & 0x02) != 0) {
+      this->filter_check_active_ = true;
+      this->filter_check_ms_ = now;
+    } else if (now - this->filter_check_ms_ >= kFilterCheckHoldMs) {
+      this->filter_check_active_ = false;
+    }
     publish_binary(this->sensor_dry_indicator_binary_sensor_, p[17] & 0x01);
-    publish_binary(this->filter_check_indicator_binary_sensor_, p[17] & 0x02);
+    publish_binary(this->filter_check_indicator_binary_sensor_, this->filter_check_active_);
     publish_binary(this->child_lock_indicator_binary_sensor_, p[17] & 0x04);
     publish_binary(this->alarm_binary_sensor_, (p[17] & 0x08) == 0);
   } else {
@@ -304,7 +316,11 @@ void SamsungWasherComponent::handle_dc92_02395a_frame_(const std::vector<uint8_t
     publish_binary(this->self_clean_indicator_binary_sensor_, p[17] & 0x04);
     publish_binary(this->child_lock_indicator_binary_sensor_, p[17] & 0x08);
     publish_binary(this->pre_soak_indicator_binary_sensor_, p[3] & 0x20);
-    publish_binary(this->delay_indicator_binary_sensor_, p[3] & 0x40);
+    // The Delay End light blinks in step with the status light while a delayed cycle senses the load and waits;
+    // keep it on through their shared dark half, or whenever Delay End hours are on the digits.
+    this->delay_light_ = (p[3] & 0x40) != 0 || delay_hours >= 0 ||
+                         (this->delay_light_ && (p[7] & 0x40) == 0 && !panel_blank && std::string_view(status) != "Completed");
+    publish_binary(this->delay_indicator_binary_sensor_, this->delay_light_);
     if (this->model_ == WasherModel::DC92_02392H) {
       // DC92-02392H (WF45T6000AW) uses byte 5 bit 6 for the Alarm Off LED (no Steam button).
       publish_binary(this->alarm_binary_sensor_, (p[5] & 0x40) == 0);

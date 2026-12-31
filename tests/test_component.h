@@ -343,6 +343,20 @@ inline void run() {
   assert(wf_delay.state && wf_display.state == "24h");
   feed(wf, wf_uart, no_delay);
   assert(wf_delay.has_state() && !wf_delay.state && wf_display.state == "0:45");
+  // Captured WF45T6000AW Delay End wait: after Start it senses the load, then shows the remaining hours, and the
+  // Delay End light blinks with the status light the whole time. The light stays on through the dark half.
+  for (const char *hex : {"5AA5C058001E005C010001310181808700830000000000FF00000000002300AE10",
+                          "5AA5C018001E001C010001290189008F00830000000000FF00000000002300CD5C",
+                          "5AA5C058001E005C0100010001CF80F400830000000000FF000000000023002D39",
+                          "5AA5C018001E001C0100010001CF00F400830000000000FF000000000023007875"}) {
+    feed(wf, wf_uart, wf_hex(hex));
+    assert(wf_delay.state);
+  }
+  feed(wf, wf_uart, no_delay);  // Steady status light: the Delay End light is off.
+  assert(!wf_delay.state);
+  feed(wf, wf_uart, wf_hex("5AA5C018001E001C0100010001CF00F400830000000000FF000000000023007875"));  // Boot on dark half showing 3h.
+  assert(wf_delay.state);
+  feed(wf, wf_uart, no_delay);
   const auto alarm_off = wf_hex("5AA5C018001E007C0100010001E680ED00900000000000FF000000000023003CC8");
   feed(wf, wf_uart, alarm_off);
   assert(wf_alarm.has_state() && !wf_alarm.state && wf_soil.state == "3");
@@ -577,6 +591,10 @@ inline void run() {
 
   feed(dryer, dryer_uart, dr_filter_blink);
   assert(dr_sensor_dry.state && dr_filter.state && !dr_child_lock.state);
+  delay(600);
+  feed(dryer, dryer_uart, dr_normal);  // Dark half of the 1 Hz Filter Check blink (~400 ms lit / ~600 ms dark).
+  assert(dr_filter.state);
+  delay(1000);
 
   feed(dryer, dryer_uart, dr_delicates_muted);
   assert(!dr_alarm.state);
@@ -691,7 +709,7 @@ inline void run() {
   auto dr_power_off_chime = completed;
   dr_power_off_chime[24] = 0x03;
   feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_power_off_chime));
-  assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None");
+  assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None" && !fresh_dr_filter.state);
   feed(fresh_dryer, fresh_dr_uart, completed);
   assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None");
 
