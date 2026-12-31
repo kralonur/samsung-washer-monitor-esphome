@@ -343,6 +343,20 @@ inline void run() {
   assert(wf_delay.state && wf_display.state == "24h");
   feed(wf, wf_uart, no_delay);
   assert(wf_delay.has_state() && !wf_delay.state && wf_display.state == "0:45");
+  // Captured WF45T6000AW Delay End wait: after Start it senses the load, then shows the remaining hours, and the
+  // Delay End light blinks with the status light the whole time. The light stays on through the dark half.
+  for (const char *hex : {"5AA5C058001E005C010001310181808700830000000000FF00000000002300AE10",
+                          "5AA5C018001E001C010001290189008F00830000000000FF00000000002300CD5C",
+                          "5AA5C058001E005C0100010001CF80F400830000000000FF000000000023002D39",
+                          "5AA5C018001E001C0100010001CF00F400830000000000FF000000000023007875"}) {
+    feed(wf, wf_uart, wf_hex(hex));
+    assert(wf_delay.state);
+  }
+  feed(wf, wf_uart, no_delay);  // Steady status light: the Delay End light is off.
+  assert(!wf_delay.state);
+  feed(wf, wf_uart, wf_hex("5AA5C018001E001C0100010001CF00F400830000000000FF000000000023007875"));  // Boot on dark half showing 3h.
+  assert(wf_delay.state);
+  feed(wf, wf_uart, no_delay);
   const auto alarm_off = wf_hex("5AA5C018001E007C0100010001E680ED00900000000000FF000000000023003CC8");
   feed(wf, wf_uart, alarm_off);
   assert(wf_alarm.has_state() && !wf_alarm.state && wf_soil.state == "3");
@@ -354,6 +368,18 @@ inline void run() {
   assert(wf_child_lock.state && !wf_lock.state && wf_temperature.state == "Hot");
   feed(wf, wf_uart, child_lock_off);
   assert(wf_child_lock.has_state() && !wf_child_lock.state && !wf_lock.state);
+  // Off, Completed, end-of-cycle "0" and power-on dial-sweep frames clear every setting LED; keep Child Lock and chime.
+  auto locked_muted = child_lock_on;
+  locked_muted[7] |= 0x20;
+  feed(wf, wf_uart, sign_dc92(locked_muted));
+  assert(wf_child_lock.state && !wf_alarm.state && wf_temperature.state == "Hot");
+  feed(wf, wf_uart, door_unlocked);
+  feed(wf, wf_uart, wf_hex("5AA5C00000000000000000000000000000000000000000FF000000000003005234"));
+  feed(wf, wf_uart, wf_hex("5AA5C00000008000800000004000400000000000000000FF00000000002300A013"));
+  feed(wf, wf_uart, wf_hex("5AA5C00000008000C000C000C000400000000000000000FF00000000002300DE98"));
+  assert(wf_status.state == "Off" && wf_child_lock.state && !wf_alarm.state);
+  feed(wf, wf_uart, child_lock_off);
+  assert(!wf_child_lock.state && wf_alarm.state);
   const struct {
     const char *hex;
     const char *program;
@@ -539,6 +565,37 @@ inline void run() {
   feed(t6000, t6000_uart, steam_on); // Byte 5 bit 6 set -> Alarm Off LED lit -> alarm false.
   assert(!t6000_alarm.state);
 
+  // Captured WF45T6000AW dC (Start pressed with the door open): the code flashes at 1 Hz, with all three digits
+  // dark in between, until the washer is turned off.
+  TestUART dc_uart;
+  SamsungWasherComponent dc_washer;
+  text_sensor::TextSensor dc_display;
+  dc_washer.set_uart_parent(&dc_uart);
+  dc_washer.set_model(WasherModel::DC92_02392H);
+  dc_washer.set_displayed_time_text_sensor(&dc_display);
+  const auto dc_lit = wf_hex("5AA5C018001E005C0100010001DE80B900820000000000FF0000000000230055E4");
+  const auto dc_dark = wf_hex("5AA5C018001E005C010001000180808000800000000000FF000000000023008772");
+  feed(dc_washer, dc_uart, dc_lit);
+  assert(dc_display.state == "dC");
+  delay(500);
+  feed(dc_washer, dc_uart, dc_dark);
+  assert(dc_display.state == "dC");
+  feed(dc_washer, dc_uart, dc_lit);
+  delay(1100);
+  feed(dc_washer, dc_uart, dc_dark);  // Dark for over a second: no longer the flashing code.
+  assert(dc_display.state == "Unknown / non-time display");
+  feed(dc_washer, dc_uart, dc_lit);
+  assert(dc_display.state == "dC");
+  feed(dc_washer, dc_uart, temperature_1);  // Time display clears held text so a subsequent blank frame does not echo "48".
+  assert(dc_display.state == "0:48");
+  delay(200);
+  feed(dc_washer, dc_uart, dc_dark);
+  assert(dc_display.state == "Unknown / non-time display");
+  feed(dc_washer, dc_uart, dc_lit);
+  assert(dc_display.state == "dC");
+  feed(dc_washer, dc_uart, powered_off);  // Powering off clears the held code immediately without waiting 1 s.
+  assert(dc_display.state == "Unknown / non-time display");
+
   // DC92-02401A (DVE45T6000W dryer): native dryer programs, columns, indicators and stages.
   TestUART dryer_uart;
   SamsungWasherComponent dryer;
@@ -577,6 +634,10 @@ inline void run() {
 
   feed(dryer, dryer_uart, dr_filter_blink);
   assert(dr_sensor_dry.state && dr_filter.state && !dr_child_lock.state);
+  delay(600);
+  feed(dryer, dryer_uart, dr_normal);  // Dark half of the 1 Hz Filter Check blink (~400 ms lit / ~600 ms dark).
+  assert(dr_filter.state);
+  delay(1000);
 
   feed(dryer, dryer_uart, dr_delicates_muted);
   assert(!dr_alarm.state);
@@ -631,7 +692,7 @@ inline void run() {
   dr_dc_error[15] = 0x39; // C
   feed(dryer, dryer_uart, sign_dc92(dr_dc_error));
   assert(dr_status.state == "Running" && dr_stage.state == "Drying");
-  assert(dr_display.state == "Unknown / non-time display");
+  assert(dr_display.state == "dC");
 
   // Captured post-cycle Wrinkle Prevent frames from DVE45T6000W (DC92-02401A):
   // displays single "0" (0x3F on byte 15) while blinking byte 7 between 0x10 (400 ms) and 0x00 (600 ms).
@@ -646,6 +707,26 @@ inline void run() {
   delay(400);
   feed(dryer, dryer_uart, dr_wp_lit);
   assert(dr_status.state == "Completed" && dr_stage.state == "Wrinkle Prevent" && dr_wp.state);
+  // A muted chime stays muted through Wrinkle Prevent frames, which turn off the sound-off LED.
+  feed(dryer, dryer_uart, dr_delicates_muted);
+  assert(!dr_alarm.state);
+  feed(dryer, dryer_uart, dr_wp_lit);
+  assert(dr_status.state == "Completed" && !dr_alarm.state);
+  // Captured DVE45T6000W power cycle with Child Lock on and the chime muted: the power-off frames and the
+  // power-on dial sweep turn every setting LED off, and the first lit frame after the sweep shows both again.
+  feed(dryer, dryer_uart, wf_hex("5AA5C01E000000400000000001CF80ED000D0000000000FF0000000000230066F8"));
+  assert(dr_child_lock.state && !dr_alarm.state);
+  for (const char *hex : {"5AA5C00000000000000000000000000000000000000000FF0000000000230054D2",
+                          "5AA5C00000000000000000000000000000000000000000FF000000000003005234",
+                          "5AA5C00000008000000000000000400000000000000000FF00000000002300F2F6",
+                          "5AA5C000000080008000C0004000400000000000000000FF000000000023008D89",
+                          "5AA5C00000008000C000C000C000400000000000000000FF00000000002300DE98",
+                          "5AA5C0000000C000C000C000C000C00000000000000000FF000000000023004180"}) {
+    feed(dryer, dryer_uart, wf_hex(hex));
+    assert(dr_status.state == "Off" && dr_child_lock.state && !dr_alarm.state);
+  }
+  feed(dryer, dryer_uart, wf_hex("5AA5C01E000000400100010001E680DB000F0000000000FF0000000000230071E3"));
+  assert(dr_program.state == "Normal" && dr_child_lock.state && !dr_alarm.state);
 
   // Fresh component (or recovery after UART timeout) entering mid-Wrinkle-Prevent without a prior End frame.
   TestUART fresh_dr_uart;
@@ -691,7 +772,7 @@ inline void run() {
   auto dr_power_off_chime = completed;
   dr_power_off_chime[24] = 0x03;
   feed(fresh_dryer, fresh_dr_uart, sign_dc92(dr_power_off_chime));
-  assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None");
+  assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None" && !fresh_dr_filter.state);
   feed(fresh_dryer, fresh_dr_uart, completed);
   assert(fresh_dr_status.state == "Off" && fresh_dr_stage.state == "None");
 

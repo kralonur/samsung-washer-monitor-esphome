@@ -450,7 +450,17 @@ int main(int argc, char **argv) {
   two_programs_zero[12] = 0x80;
   two_programs_zero[14] = 0x80;
   assert(!washer_dc92_02395a_is_zero_done(two_programs_zero.data()));
+  assert(!washer_dc92_02395a_is_dial_sweep(two_programs_zero.data()));
+  const auto washer_sweep_4 = decode_hex("5AA5C00000008000800000004000400000000000000000FF00000000002300A013");
+  const auto washer_sweep_8 = decode_hex("5AA5C00000008000C000C000C000400000000000000000FF00000000002300DE98");
+  const auto dryer_sweep_2 = decode_hex("5AA5C00000008000000000000000400000000000000000FF00000000002300F2F6");
+  const auto dryer_sweep_10 = decode_hex("5AA5C0000000C000C000C000C000C00000000000000000FF000000000023004180");
+  assert(washer_dc92_02395a_is_dial_sweep(washer_sweep_4.data()));
+  assert(washer_dc92_02395a_is_dial_sweep(washer_sweep_8.data()));
+  assert(washer_dc92_02395a_is_dial_sweep(dryer_sweep_2.data()));
+  assert(washer_dc92_02395a_is_dial_sweep(dryer_sweep_10.data()));
   const auto wash_idle = decode_hex("5AA5C018001E005C0100010001E680ED00800000000000FF000000000023007A99");
+  assert(!washer_dc92_02395a_is_dial_sweep(wash_idle.data()));
   const auto wash_r0 = decode_hex("5AA5C000001E005C0100010001CF806D00800000000000FF00000000002300DBEA");
   const auto wash_blink_on = decode_hex("5AA5C018001E005C0000000001E6808600830000000000FF000000000023007433");
   const auto wash_blink_off = decode_hex("5AA5C018001E001C000000000166008600830000000000FF000000000023007249");
@@ -498,6 +508,39 @@ int main(int argc, char **argv) {
   assert(std::string(washer_dc92_02401a_stage(dryer_wp_dark.data(), "Completed", "Wrinkle Prevent", true)) ==
          "Wrinkle Prevent");
   assert(std::string(washer_dc92_02401a_stage(dryer_wp_dark.data(), "Completed", "Cooling", false)) == "None");
+
+  // Generic 7-segment display text (including service codes and 0/O, 5/S, 9/g homoglyphs); load-sensing outer segments are excluded.
+  auto disp_text = [](uint8_t b11, uint8_t b13, uint8_t b15) -> std::string {
+    char buf[4];
+    return washer_dc92_02395a_display_text(b11, b13, b15, buf) ? std::string(buf) : std::string();
+  };
+  assert(disp_text(0x00, 0x5e, 0x39) == "dC");
+  assert(disp_text(0x00, 0xde, 0xb9) == "dC"); // Captured with Wash/Rinse LEDs on bit 7.
+  assert(disp_text(0x00, 0x5e, 0x71) == "dF");
+  assert(disp_text(0x00, 0x5e, 0x3f) == "dO");
+  assert(disp_text(0x80, 0xe6, 0xb9) == "4C"); // Stage LEDs on bit 7.
+  assert(disp_text(0x00, 0x6d, 0x39) == "5C");
+  assert(disp_text(0x00, 0x3e, 0x79) == "UE");
+  assert(disp_text(0x6d, 0x1c, 0x5e) == "Sud");
+  assert(disp_text(0x6d, 0x3e, 0x5e) == "Sud");
+  assert(disp_text(0x00, 0x3f, 0x39) == "OC");
+  assert(disp_text(0x00, 0x78, 0x6d) == "tS");
+  assert(disp_text(0x00, 0x78, 0x3f) == "tO");
+  assert(disp_text(0x6f, 0x39, 0x06) == "9C1");
+  assert(disp_text(0x77, 0x39, 0x7d) == "AC6");
+  assert(disp_text(0x76, 0x39, 0x66) == "HC4");
+  assert(disp_text(0x39, 0x38, 0x6f) == "CLg");
+  assert(disp_text(0x39, 0x7f, 0x3f) == "C80");
+  assert(disp_text(0x00, 0x39, 0x6f) == "C9");
+  assert(disp_text(0x76, 0x5c, 0x78) == "Hot"); // Unlisted 3-character display text.
+  assert(disp_text(0x78, 0x6d, 0x78) == "t5t");
+  assert(disp_text(0x40, 0x40, 0x40) == "---");
+  assert(disp_text(0x00, 0x00, 0x00).empty());
+  assert(disp_text(0x00, 0x00, 0x40).empty());
+  assert(disp_text(0x30, 0x00, 0x00).empty());
+  assert(disp_text(0x39, 0x89, 0x8f).empty()); // Captured load-sensing outer segments.
+  assert(disp_text(0x31, 0x81, 0x8f).empty());
+  assert(disp_text(0x08, 0x88, 0x8e).empty());
 
   std::cout << found << " frames validated\n";
 }

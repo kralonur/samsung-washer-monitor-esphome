@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string_view>
 #include <vector>
 #include <functional>
@@ -215,6 +216,21 @@ inline bool washer_dc92_02395a_panel_blank(const uint8_t *frame, bool ignore_doo
 // rather than an end-of-cycle completion frame.
 inline bool washer_dc92_02395a_is_power_off_blank(const uint8_t *frame, bool has_door_lock = true) {
   return frame[24] == 0x03 || (has_door_lock && (frame[17] & 0x02) != 0);
+}
+
+// Power-on ring sweep lights 2 to 10 program LEDs across bytes 6..14 while every other bit in bytes 3..22 is still dark.
+inline bool washer_dc92_02395a_is_dial_sweep(const uint8_t *frame) {
+  int programs_lit = 0;
+  for (int i = 3; i <= 22; ++i) {
+    uint8_t value = frame[i];
+    if (i == 6 || i == 8 || i == 10 || i == 12 || i == 14) {
+      if (value & 0x80) ++programs_lit;
+      if (value & 0x40) ++programs_lit;
+      value &= 0x3f;
+    }
+    if (value != 0) return false;
+  }
+  return programs_lit >= 2;
 }
 
 inline const char *washer_option(uint8_t indicators) {
@@ -449,6 +465,71 @@ inline bool washer_dc92_02395a_is_end_display(uint8_t b11, uint8_t b13, uint8_t 
   const uint8_t d2 = b13 & 0x7f;
   const uint8_t d3 = b15 & 0x7f;
   return d1 == 0x79 && (d2 == 0x54 || d2 == 0x37) && (d3 == 0x5e || d3 == 0x3f);
+}
+
+// Seven-segment character for one clock digit (bits 0..6 = segments a..g).
+inline char washer_dc92_02395a_glyph(uint8_t value) {
+  const int digit = washer_dc92_02395a_digit(value);
+  if (digit >= 0) return char('0' + digit);
+  switch (value & 0x7f) {
+    case 0x07: return '7';
+    case 0x77: return 'A';
+    case 0x7c: return 'b';
+    case 0x39: return 'C';
+    case 0x58: return 'c';
+    case 0x5e: return 'd';
+    case 0x79: return 'E';
+    case 0x71: return 'F';
+    case 0x3d: return 'G';
+    case 0x76: return 'H';
+    case 0x74: return 'h';
+    case 0x1e: return 'J';
+    case 0x38: return 'L';
+    case 0x54: return 'n';
+    case 0x37: return 'N';
+    case 0x5c: return 'o';
+    case 0x73: return 'P';
+    case 0x50: return 'r';
+    case 0x78: return 't';
+    case 0x3e: return 'U';
+    case 0x1c: return 'u';
+    case 0x6e: return 'y';
+    case 0x40: return '-';
+    default: return '\0';
+  }
+}
+
+// Decodes any 2- or 3-character 7-segment text on the clock digits (bytes 11, 13, 15) into `out`.
+// Requiring the middle digit plus at least one neighbour to be valid character glyphs excludes
+// single-segment fragments and the outer-perimeter load-sensing animation (where digit 2 only
+// lights top/bottom bars 0x01/0x08).
+inline bool washer_dc92_02395a_display_text(uint8_t b11, uint8_t b13, uint8_t b15, char (&out)[4]) {
+  out[0] = '\0';
+  const uint8_t d1 = b11 & 0x7f, d2 = b13 & 0x7f, d3 = b15 & 0x7f;
+  const char c1 = washer_dc92_02395a_glyph(d1);
+  const char c2 = washer_dc92_02395a_glyph(d2);
+  const char c3 = washer_dc92_02395a_glyph(d3);
+  if (c2 == '\0' || (d1 == 0 && d3 == 0) || (d1 != 0 && c1 == '\0') || (d3 != 0 && c3 == '\0')) return false;
+  size_t n = 0;
+  if (c1 != '\0') out[n++] = c1;
+  out[n++] = c2;
+  if (c3 != '\0') out[n++] = c3;
+  out[n] = '\0';
+  // 7-segment displays share the exact same LEDs for 0/O (0x3f), 5/S (0x6d) and 9/g (0x6f);
+  // spell Samsung's documented service codes with their manual letter rather than the digit.
+  static constexpr struct {
+    const char *raw, *manual;
+  } kHomoglyphs[] = {
+      {"5ud", "Sud"}, {"5Ud", "Sud"}, {"CL9", "CLg"}, {"0C", "OC"},
+      {"0E", "OE"},   {"t5", "tS"},   {"t0", "tO"},   {"d0", "dO"},
+  };
+  for (const auto &h : kHomoglyphs) {
+    if (std::string_view(out) == h.raw) {
+      std::strcpy(out, h.manual);
+      break;
+    }
+  }
+  return true;
 }
 
 // Shared post-cycle single-"0" frame layout across WM_PBA_A_PJT_DSP boards:

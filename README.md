@@ -412,17 +412,17 @@ Byte numbers count from 0 at the `5A` header.
 | Rinse / Dryer Temp. selection | Washers `rinse_selection`: `0` to `5`; Dryer `temperature_selection`: `No indicator`, `Low`, `2`, `3`, `4`, `High` | Byte 3, low 5 bits |
 | Spin / Dryer Time selection | Washers `spin_selection`: `0`, `No Spin`, `2`, `3`, `4`, `High`; Dryer `time_selection`: `No indicator`, `20 min` to `60 min` | Byte 5, low 5 bits |
 | Soil / Wrinkle Prevent | Washers `soil_selection`: `0`, `Light`, `2`, `3`, `4`, `Heavy`; Dryer `wrinkle_prevent_indicator`: On when selected or latched across the 1 Hz post-cycle blink | Byte 7, low 5 bits |
-| Displayed time | `H:MM`, Delay End `1h` to `24h`, or `End` | Bytes 11, 13, 15 (segments a–g in bits 0–6; a blank leading digit is zero) |
+| Displayed time | `H:MM`, Delay End `1h` to `24h`, `End`, or 2–3 character 7-segment text such as `dC`, `4C`, `5C`, `UE` or `Sud` | Bytes 11, 13, 15 (segments a–g in bits 0–6; a blank leading digit is zero) |
 | Add garment / Sensor Dry indicator | Washers `add_garment_indicator` / `DC92-02401A` `sensor_dry_indicator`: On when set | Byte 17 bit 0 |
-| Door lock / Filter check indicator | Washers `door_lock_indicator` / `DC92-02401A` `filter_check_indicator`: On when set | Byte 17 bit 1 |
+| Door lock / Filter check indicator | Washers `door_lock_indicator` (on when set) / `DC92-02401A` `filter_check_indicator` (on when set or latched across its 1 Hz blink) | Byte 17 bit 1 |
 | Self Clean / Dryer Child lock | Washers `self_clean_indicator` / `DC92-02401A` `child_lock_indicator`: On when set | Byte 17 bit 2 |
 | Washer Child lock / Dryer Alarm | Washers `child_lock_indicator` (on when set) / `DC92-02401A` `alarm` (on when clear) | Byte 17 bit 3 |
 | Steam / Damp Alert indicator | `DC92-02395A` `steam_indicator` / `DC92-02401A` `damp_alert_indicator`: On when set | Byte 5 bit 6 |
 | Pre Soak / Eco Dry indicator | Washers `pre_soak_indicator` / `DC92-02401A` `eco_dry_indicator`: On when set | Byte 3 bit 5 |
-| Delay indicator | Washers only: On when set | Byte 3 bit 6 |
+| Delay indicator | Washers only: On when set, including the dark half of its 1 Hz blink while a delayed cycle waits | Byte 3 bit 6 |
 | Alarm | On when sound-off LED is dark (`DC92-02395A`: byte 7 bit 5; `DC92-02392H` dedicated Alarm Off button: byte 5 bit 6; `DC92-02401A`: byte 17 bit 3) | Model-specific sound-off bit clear |
 
-Rinse, spin and soil bars fill from bit 4 downward; a pattern that is not a solid bar is `Unknown`. Option, panel-on, Bubble Soak and Easy Iron are not decoded.
+Rinse, spin and soil bars fill from bit 4 downward; a pattern that is not a solid bar is `Unknown`. Option, panel-on, Bubble Soak and Easy Iron are not decoded. Child lock and alarm keep their last value through Off, Completed and power-on dial-sweep frames, which turn off every setting LED.
 
 </details>
 
